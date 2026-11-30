@@ -23,6 +23,16 @@ internal data class SettingsEntity(
     val screensaverWallpaper: Boolean = true,
     val allSpacesShared: Boolean = false,
     val trayIconStyle: String = "COLOR",
+    @ColumnInfo(defaultValue = "'ZH'")
+    val language: String = "ZH",
+    /** 当前激活语言：内置 ZH / EN 或自定义语言 ID；为空时跟随 language。 */
+    val activeLanguageId: String? = null,
+    /** 自定义语言列表的 JSON。 */
+    @ColumnInfo(defaultValue = "'[]'")
+    val customLanguages: String = "[]",
+    /** 界面主题：DARK / LIGHT。 */
+    @ColumnInfo(defaultValue = "'DARK'")
+    val appearance: String = "DARK",
     val importDir: String? = null,
 )
 
@@ -49,6 +59,7 @@ internal data class WallpaperEntity(
     val width: Int? = null,
     val height: Int? = null,
     val thumbnail: String? = null,
+    val thumbnailFrameMs: Long? = null,
     val durationSeconds: Int? = null,
 )
 

@@ -1,7 +1,10 @@
 package com.lucerna.db
 
+import com.lucerna.core.model.Appearance
 import com.lucerna.core.model.ColorFill
 import com.lucerna.core.model.ColorKind
+import com.lucerna.core.model.CustomLanguage
+import com.lucerna.core.model.Language
 import com.lucerna.core.model.LibraryData
 import com.lucerna.core.model.Rgb
 import com.lucerna.core.model.Settings
@@ -45,6 +48,7 @@ class LucernaDbTest {
                 colorFill = steps,
                 savedColors = listOf(solid, steps),
                 trayIconStyle = TrayIconStyle.MONO,
+                appearance = Appearance.LIGHT,
             )
 
             db.settingsStore.save(settings)
@@ -58,6 +62,7 @@ class LucernaDbTest {
             assertEquals(7, loaded.colorFill.steps)
             assertEquals(listOf(solid, steps), loaded.savedColors)
             assertEquals(TrayIconStyle.MONO, loaded.trayIconStyle)
+            assertEquals(Appearance.LIGHT, loaded.appearance)
         } finally {
             db.close()
         }
@@ -81,6 +86,27 @@ class LucernaDbTest {
     }
 
     @Test
+    fun `视频缩略图帧时间会持久化`() {
+        val db = LucernaDb.inMemory()
+        try {
+            val video = WallpaperItem(
+                id = "v",
+                name = "v.mp4",
+                type = WallpaperType.VIDEO,
+                path = "/tmp/v.mp4",
+                thumbnail = "/tmp/v.png",
+                thumbnailFrameMs = 3_000L,
+            )
+            db.libraryStore.add(listOf(video))
+            val loaded = db.libraryStore.load().items.single()
+            assertEquals("/tmp/v.png", loaded.thumbnail)
+            assertEquals(3_000L, loaded.thumbnailFrameMs)
+        } finally {
+            db.close()
+        }
+    }
+
+    @Test
     fun `重新打开数据库后数据仍在`() {
         val paths = tempPaths()
         LucernaDb.open(paths).use { db ->
@@ -91,6 +117,34 @@ class LucernaDbTest {
         LucernaDb.open(paths).use { db ->
             assertEquals(0.5f, db.settingsStore.load().volume)
             assertEquals(1, db.libraryStore.load().items.size)
+        }
+    }
+
+    @Test
+    fun `自定义语言与当前激活语言会持久化`() {
+        val paths = tempPaths()
+        val custom = CustomLanguage(
+            id = "custom-1",
+            name = "测试语言",
+            base = Language.EN,
+            translations = mapOf("TAB_MINE" to "Home"),
+        )
+        LucernaDb.open(paths).use { db ->
+            db.settingsStore.save(
+                Settings(
+                    language = Language.EN,
+                    activeLanguageId = custom.id,
+                    customLanguages = listOf(custom),
+                ),
+            )
+        }
+
+        LucernaDb.open(paths).use { db ->
+            val loaded = db.settingsStore.load()
+            assertEquals(Language.EN, loaded.language)
+            assertEquals(custom.id, loaded.activeLanguageId)
+            assertEquals(listOf(custom), loaded.customLanguages)
+            assertEquals("Home", loaded.activeCustomLanguage()?.translations?.get("TAB_MINE"))
         }
     }
 

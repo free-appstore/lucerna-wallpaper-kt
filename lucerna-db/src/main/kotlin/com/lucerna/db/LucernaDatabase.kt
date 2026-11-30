@@ -10,7 +10,7 @@ import androidx.room3.RoomDatabase
         SavedColorEntity::class,
         WallpaperEntity::class,
     ],
-    version = 4,
+    version = 8,
     exportSchema = true,
 )
 internal abstract class LucernaDatabase : RoomDatabase() {

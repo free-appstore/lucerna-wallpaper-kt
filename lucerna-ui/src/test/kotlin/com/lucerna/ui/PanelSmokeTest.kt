@@ -2,10 +2,14 @@ package com.lucerna.ui
 
 import androidx.compose.foundation.layout.size
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.click
+import androidx.compose.ui.test.doubleClick
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.hasScrollAction
+import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
@@ -13,14 +17,18 @@ import androidx.compose.ui.test.percentOffset
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performMouseInput
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.rightClick
+import androidx.compose.ui.test.swipeUp
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.runComposeUiTest
 import androidx.compose.ui.unit.dp
 import com.lucerna.core.actions.WallpaperActions
 import com.lucerna.core.media.Importer
+import com.lucerna.core.model.Appearance
 import com.lucerna.core.model.ColorFill
 import com.lucerna.core.model.ColorKind
+import com.lucerna.core.model.Language
 import com.lucerna.core.model.LibraryData
 import com.lucerna.core.model.Rgb
 import com.lucerna.core.model.TrayIconStyle
@@ -28,6 +36,7 @@ import com.lucerna.core.model.WallpaperItem
 import com.lucerna.core.model.WallpaperType
 import com.lucerna.core.paths.AppPaths
 import com.lucerna.db.LucernaDb
+import com.lucerna.ui.i18n.TranslationKeys
 import com.lucerna.ui.panel.LucernaPanel
 import com.lucerna.ui.state.LucernaState
 import com.lucerna.ui.state.PreviewRequest
@@ -36,9 +45,13 @@ import com.lucerna.ui.state.PanelTab
 import com.lucerna.ui.theme.LucernaTheme
 import java.io.File
 import java.nio.file.Files
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import kotlin.test.Test
 import kotlin.test.assertContains
 import kotlin.test.assertEquals
+import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
 @OptIn(ExperimentalTestApi::class)
@@ -60,10 +73,10 @@ class PanelSmokeTest {
         )
 
         setContent {
-            LucernaTheme {
+            LucernaTheme(state.settings.appearance) {
                 LucernaPanel(
                     state = state,
-                    modifier = Modifier.size(392.dp, 736.dp),
+                    modifier = Modifier.size(392.dp, 752.dp),
                 )
             }
         }
@@ -73,10 +86,10 @@ class PanelSmokeTest {
         onNodeWithText("图库还是空的").assertExists()
 
         // 色彩页：默认渐变，切到色阶后出现阶数输入
-        onNodeWithText("色彩").performClick()
+        onNodeWithText("颜色").performClick()
         onNodeWithText("渐变").assertExists()
         onNodeWithText("添加并应用").assertExists()
-        onNodeWithText("应用色彩壁纸").assertDoesNotExist()
+        onNodeWithText("应用颜色壁纸").assertDoesNotExist()
         onNodeWithText("阶数").assertDoesNotExist()
         onNodeWithText("色阶").performClick()
         onNodeWithText("阶数").assertExists()
@@ -86,16 +99,105 @@ class PanelSmokeTest {
         onNodeWithText("视频声音").assertExists()
         onNodeWithText("登录时启动").assertExists()
         onNodeWithText("屏幕保护程序").assertExists()
-        onNodeWithText("在所有空间中显示").assertExists()
+        onNodeWithText("语言").assertExists()
         // 菜单栏图标样式：默认彩色，点「单色」后切换
         onNodeWithText("菜单栏图标").assertExists()
         onNodeWithText("单色").performClick()
         assertEquals(TrayIconStyle.MONO, state.settings.trayIconStyle)
         assertEquals(TrayIconStyle.MONO, actions.trayIconStyles.last())
+        // 深浅色主题：默认深色，点「浅色」立即生效
+        assertEquals(Appearance.DARK, state.settings.appearance)
+        onNodeWithText("界面主题").assertExists()
+        onNodeWithText("浅色").performClick()
+        assertEquals(Appearance.LIGHT, state.settings.appearance)
 
         // 导入页
         onNodeWithText("导入").performClick()
         onNodeWithText("全部").assertExists()
+    }
+
+    @Test
+    fun `色彩预览显示全部颜色，两端色点控制角度`() = runComposeUiTest {
+        val root = Files.createTempDirectory("lucerna-ui-color-preview").toFile()
+        val paths = AppPaths.at(root).also { it.ensure() }
+        val db = LucernaDb.inMemory()
+        val library = db.libraryStore
+        val state = LucernaState(
+            paths = paths,
+            settingsStore = db.settingsStore,
+            libraryStore = library,
+            actions = RecordingActions(),
+            importer = Importer(paths, library),
+        )
+        // 三个颜色：中间色点用来验证沿轴拖动，两端色点用来验证控制角度
+        state.updateColorDraft(
+            ColorFill(
+                kind = ColorKind.GRADIENT,
+                colors = listOf(Rgb.of(0xFF0000), Rgb.of(0x00FF00), Rgb.of(0x0000FF)),
+                angle = 90f,
+            ),
+        )
+
+        setContent {
+            LucernaTheme {
+                LucernaPanel(
+                    state = state,
+                    modifier = Modifier.size(392.dp, 752.dp),
+                )
+            }
+        }
+        onNodeWithText("颜色").performClick()
+        assertEquals(90f, state.colorDraft.angle)
+
+        val preview = onNodeWithContentDescription("颜色预览")
+
+        // 90° 时最后一个色点在预览底部；把它拖到右侧，角度应变成 0°
+        preview.performMouseInput {
+            moveTo(Offset(centerX, height - 11.dp.toPx()))
+            press()
+            moveTo(Offset(centerX + 90f, centerY), delayMillis = 100L)
+            release()
+        }
+        waitForIdle()
+        val endpointAngle = state.colorDraft.angle % 360f
+        assertTrue(endpointAngle < 2f || endpointAngle > 358f, "拖动端点后方向应接近 0°，实际 $endpointAngle")
+
+        // 0° 时中间色点在预览中心；沿渐变轴拖到 25%，只改变它的位置，不改变两端
+        preview.performMouseInput {
+            val inset = 11.dp.toPx()
+            moveTo(Offset(centerX, centerY))
+            press()
+            moveTo(Offset(inset + (width - inset * 2f) * 0.25f, centerY), delayMillis = 100L)
+            release()
+        }
+        waitForIdle()
+        assertEquals(3, state.colorDraft.stops.size)
+        assertEquals(0f, state.colorDraft.stops[0])
+        assertEquals(0.25f, state.colorDraft.stops[1], 0.08f)
+        assertEquals(1f, state.colorDraft.stops[2])
+
+        // 空白处拖动仍然可以改方向：从上方拖到左侧 → 180°
+        preview.performMouseInput {
+            val inset = 11.dp.toPx()
+            moveTo(Offset(centerX, inset + 10f))
+            press()
+            moveTo(Offset(inset + 10f, centerY), delayMillis = 100L)
+            release()
+        }
+        waitForIdle()
+        val blankAngle = state.colorDraft.angle % 360f
+        assertTrue(blankAngle > 178f && blankAngle < 182f, "空白处拖动后方向应接近 180°，实际 $blankAngle")
+
+        // 180° 时第一个色点在预览右侧边缘；把它拖到下方 → 270°，验证起点色点也能控制角度
+        preview.performMouseInput {
+            moveTo(Offset(width - 11.dp.toPx(), centerY))
+            press()
+            moveTo(Offset(centerX, centerY + 90f), delayMillis = 100L)
+            release()
+        }
+        waitForIdle()
+        val firstAngle = state.colorDraft.angle % 360f
+        assertTrue(firstAngle > 268f && firstAngle < 272f, "拖动起点色点后方向应接近 270°，实际 $firstAngle")
     }
 
     @Test
@@ -127,7 +229,7 @@ class PanelSmokeTest {
             LucernaTheme {
                 LucernaPanel(
                     state = state,
-                    modifier = Modifier.size(392.dp, 736.dp),
+                    modifier = Modifier.size(392.dp, 752.dp),
                 )
             }
         }
@@ -135,25 +237,87 @@ class PanelSmokeTest {
         // 顶部二级分类带数量；默认显示图片
         onNodeWithText("图片 2").assertExists()
         onNodeWithText("视频 1").assertExists()
-        onNodeWithText("色彩 1").assertExists()
-        onNodeWithText("one.png").assertExists()
+        onNodeWithText("颜色 1").assertExists()
+        // 卡片只显示格式、尺寸、大小，不再显示文件名
+        onAllNodesWithText("PNG").assertCountEquals(2)
+        onNodeWithText("one.png").assertDoesNotExist()
         onNodeWithText("clip.mp4").assertDoesNotExist()
 
         // 切到视频：只显示视频
         onNodeWithText("视频 1").performClick()
         assertEquals(MineFilter.VIDEO, state.mineFilter)
-        onNodeWithText("clip.mp4").assertExists()
+        onNodeWithText("MP4").assertExists()
+        onNodeWithText("clip.mp4").assertDoesNotExist()
         onNodeWithText("one.png").assertDoesNotExist()
 
-        // 切到色彩：只显示色彩壁纸
-        onNodeWithText("色彩 1").performClick()
+        // 切到色彩：只显示色彩壁纸；类别在左，颜色数 / 角度 / 阶数在右
+        onNodeWithText("颜色 1").performClick()
         assertEquals(MineFilter.COLOR, state.mineFilter)
-        onNodeWithText("色彩壁纸").assertExists()
+        onNodeWithText("色阶").assertExists()
         onNodeWithText("clip.mp4").assertDoesNotExist()
 
         // 切回图片
         onNodeWithText("图片 2").performClick()
-        onNodeWithText("one.png").assertExists()
+        onAllNodesWithText("PNG").assertCountEquals(2)
+    }
+
+    @Test
+    fun `悬停移除按钮删除卡片且不会应用壁纸`() = runComposeUiTest {
+        val root = Files.createTempDirectory("lucerna-ui-card-remove").toFile()
+        val paths = AppPaths.at(root).also { it.ensure() }
+        val actions = RecordingActions()
+        val db = LucernaDb.inMemory()
+        val library = db.libraryStore
+        val item = WallpaperItem("p1", "one.png", WallpaperType.IMAGE, "/tmp/one.png", 1, 640, 360)
+        library.save(LibraryData(listOf(item)))
+        val state = LucernaState(paths, db.settingsStore, library, actions, Importer(paths, library))
+
+        setContent {
+            LucernaTheme {
+                LucernaPanel(
+                    state = state,
+                    modifier = Modifier.size(392.dp, 752.dp),
+                )
+            }
+        }
+
+        onNodeWithContentDescription("one.png").performMouseInput { moveTo(center) }
+        onNodeWithContentDescription("从图库移除", useUnmergedTree = true).performClick()
+
+        assertTrue(state.items.isEmpty())
+        assertTrue(actions.appliedItems.isEmpty())
+        assertTrue(state.pendingRemoval != null)
+
+        onNodeWithContentDescription("还原").performClick()
+        assertEquals(listOf(item), state.items)
+    }
+
+    @Test
+    fun `移除条目后可以撤销`() {
+        val root = Files.createTempDirectory("lucerna-ui-undo").toFile()
+        val paths = AppPaths.at(root).also { it.ensure() }
+        val actions = RecordingActions()
+        val db = LucernaDb.inMemory()
+        val library = db.libraryStore
+        val item = WallpaperItem("p1", "one.png", WallpaperType.IMAGE, "/tmp/one.png", 1)
+        library.save(LibraryData(listOf(item)))
+        val state = LucernaState(paths, db.settingsStore, library, actions, Importer(paths, library))
+        val fill = ColorFill(kind = ColorKind.GRADIENT, angle = 45f)
+        state.addAndApplyColor(fill)
+
+        // 图片：移除后保留撤销状态，撤销能回到图库
+        state.removeItem(item)
+        assertTrue(state.items.isEmpty())
+        assertTrue(state.pendingRemoval != null)
+        state.undoRemoval()
+        assertEquals(listOf(item), state.items)
+        assertTrue(state.pendingRemoval == null)
+
+        // 色彩：移除后撤销回到原来的位置
+        state.removeSavedColor(fill)
+        assertTrue(state.savedColors.isEmpty())
+        state.undoRemoval()
+        assertEquals(listOf(fill), state.savedColors)
     }
 
     @Test
@@ -173,7 +337,8 @@ class PanelSmokeTest {
         assertEquals(ColorKind.STEPS, settings.load().colorFill.kind)
         assertEquals(8, settings.load().colorFill.steps)
         assertEquals(1, actions.appliedColors.size)
-        assertTrue(state.toast?.contains("色阶") == true)
+        // 切换壁纸不再弹底部提示
+        assertTrue(state.toast == null)
     }
 
     @Test
@@ -197,20 +362,23 @@ class PanelSmokeTest {
             LucernaTheme {
                 LucernaPanel(
                     state = state,
-                    modifier = Modifier.size(392.dp, 736.dp),
+                    modifier = Modifier.size(392.dp, 752.dp),
                 )
             }
         }
 
         // 预览固定 16:9
-        val preview = onNodeWithContentDescription("色彩预览").getUnclippedBoundsInRoot()
+        val preview = onNodeWithContentDescription("颜色预览").getUnclippedBoundsInRoot()
         assertEquals(360f, (preview.right - preview.left).value, 0.5f)
         assertEquals(202.5f, (preview.bottom - preview.top).value, 0.5f)
 
         // 方向、阶数与按钮都在面板内，底部不需要滚动
         val steps = onNodeWithText("阶数").getUnclippedBoundsInRoot()
         val button = onNodeWithText("添加并应用").getUnclippedBoundsInRoot()
-        assertTrue(button.bottom.value in 700f..730f)
+        assertTrue(button.bottom.value in 700f..750f)
+        // 底部留白与左右两侧一致：按钮距右、距底都是 16dp
+        assertEquals(376f, button.right.value, 0.5f)
+        assertEquals(736f, button.bottom.value, 0.5f)
         assertTrue(steps.bottom.value < button.top.value)
 
         // 角度 / 阶数并排，两个 label 顶部对齐（左右各自距卡片 10dp）
@@ -265,7 +433,7 @@ class PanelSmokeTest {
             LucernaTheme {
                 LucernaPanel(
                     state = state,
-                    modifier = Modifier.size(392.dp, 736.dp),
+                    modifier = Modifier.size(392.dp, 752.dp),
                 )
             }
         }
@@ -301,7 +469,7 @@ class PanelSmokeTest {
             LucernaTheme {
                 LucernaPanel(
                     state = state,
-                    modifier = Modifier.size(392.dp, 736.dp),
+                    modifier = Modifier.size(392.dp, 752.dp),
                 )
             }
         }
@@ -333,7 +501,7 @@ class PanelSmokeTest {
             LucernaTheme {
                 LucernaPanel(
                     state = state,
-                    modifier = Modifier.size(392.dp, 736.dp),
+                    modifier = Modifier.size(392.dp, 752.dp),
                 )
             }
         }
@@ -370,7 +538,8 @@ class PanelSmokeTest {
         assertEquals(fill, settings.load().colorFill)
         assertEquals(1, actions.appliedColors.size)
         assertEquals(fill, state.activeColor)
-        assertContains(state.toast.orEmpty(), "添加并应用")
+        // 添加并应用也算切换壁纸，不再弹底部提示
+        assertTrue(state.toast == null)
 
         // 同一份色彩再点一次不会重复入列
         state.addAndApplyColor(fill)
@@ -404,14 +573,14 @@ class PanelSmokeTest {
             LucernaTheme {
                 LucernaPanel(
                     state = state,
-                    modifier = Modifier.size(392.dp, 736.dp),
+                    modifier = Modifier.size(392.dp, 752.dp),
                 )
             }
         }
 
         // 只有色彩时默认停在「图片」，切到「色彩」才能看到
         onNodeWithText("图片 0").assertExists()
-        onNodeWithText("色彩 1").performClick()
+        onNodeWithText("颜色 1").performClick()
         onNodeWithText("使用中").assertExists()
 
         // 编辑会回到色彩页继续调色
@@ -420,6 +589,7 @@ class PanelSmokeTest {
         assertEquals(ColorKind.STEPS, state.colorDraft.kind)
         assertEquals(6, state.colorDraft.steps)
     }
+
     @Test
     fun `设置页可以调整视频播放速度`() = runComposeUiTest {
         val root = Files.createTempDirectory("lucerna-ui-video-speed").toFile()
@@ -440,7 +610,7 @@ class PanelSmokeTest {
             LucernaTheme {
                 LucernaPanel(
                     state = state,
-                    modifier = Modifier.size(392.dp, 736.dp),
+                    modifier = Modifier.size(392.dp, 752.dp),
                 )
             }
         }
@@ -452,6 +622,271 @@ class PanelSmokeTest {
 
         assertEquals(2f, state.settings.videoSpeed)
         assertEquals(listOf(2f), actions.videoSpeeds)
+
+        // 滚到底部时，最后一张卡片距面板底部也是 16dp（卡片自身内边距 12dp）。
+        // 卡片最后一行里的「打开」按钮是该行最高的元素，底边正好压在卡片内容底边上。
+        val lastOpen = onAllNodesWithText("打开")[1]
+        lastOpen.performScrollTo()
+        onNode(hasScrollAction()).performTouchInput {
+            swipeUp(startY = bottom - 1f, endY = bottom - 3000f)
+        }
+        waitForIdle()
+        assertEquals(724f, lastOpen.getUnclippedBoundsInRoot().bottom.value, 1f)
+    }
+
+    @Test
+    fun `语言列表切换内置语言并可以撤销`() = runComposeUiTest {
+        val root = Files.createTempDirectory("lucerna-ui-language").toFile()
+        val paths = AppPaths.at(root).also { it.ensure() }
+        val db = LucernaDb.inMemory()
+        val library = db.libraryStore
+        val state = LucernaState(
+            paths = paths,
+            settingsStore = db.settingsStore,
+            libraryStore = library,
+            actions = RecordingActions(),
+            importer = Importer(paths, library),
+        )
+        state.selectTab(PanelTab.SETTINGS)
+
+        setContent {
+            LucernaTheme {
+                LucernaPanel(
+                    state = state,
+                    modifier = Modifier.size(392.dp, 752.dp),
+                )
+            }
+        }
+
+        // 默认中文；语言设置是一个可以进入列表的行，而不是水平选择条
+        assertEquals(Language.ZH, state.settings.language)
+        onNodeWithText("设置").assertExists()
+        onNodeWithContentDescription("语言").performClick()
+        onNodeWithText("中文").assertExists()
+        onNodeWithText("English").assertExists()
+        // 内置语言不能删除
+        onAllNodesWithContentDescription("删除语言").assertCountEquals(0)
+
+        // 点 English 立即切换整个面板，无需重启
+        onNodeWithText("English").performClick()
+        assertEquals(Language.EN, state.settings.language)
+        assertEquals("EN", state.settings.activeLanguageId)
+        onNodeWithText("Settings").assertExists()
+        onNodeWithText("Language").assertExists()
+        onNodeWithText("设置").assertDoesNotExist()
+        assertEquals(Language.EN, db.settingsStore.load().language)
+        assertEquals("EN", db.settingsStore.load().activeLanguageId)
+
+        // 底部提示右侧的还原按钮可以撤销切换
+        onNodeWithContentDescription("Restore").performClick()
+        assertEquals(Language.ZH, state.settings.language)
+        assertEquals("ZH", state.settings.activeLanguageId)
+        onNodeWithText("语言").assertExists()
+    }
+
+    @Test
+    fun `自定义语言可以应用完成删除并撤销`() = runComposeUiTest {
+        val root = Files.createTempDirectory("lucerna-ui-custom-language").toFile()
+        val paths = AppPaths.at(root).also { it.ensure() }
+        val db = LucernaDb.inMemory()
+        val library = db.libraryStore
+        val state = LucernaState(
+            paths = paths,
+            settingsStore = db.settingsStore,
+            libraryStore = library,
+            actions = RecordingActions(),
+            importer = Importer(paths, library),
+        )
+        state.selectTab(PanelTab.SETTINGS)
+
+        setContent {
+            LucernaTheme {
+                LucernaPanel(
+                    state = state,
+                    modifier = Modifier.size(392.dp, 752.dp),
+                )
+            }
+        }
+
+        onNodeWithContentDescription("语言").performClick()
+        onNodeWithContentDescription("添加语言").performClick()
+
+        // key 右侧会列出可用占位符：PANEL_SUBTITLE → MEMORY_SIZE
+        onNodeWithText("MEMORY_SIZE").assertExists()
+
+        // 名称一开始是 placeholder，不是实际值；空名称点完成会提示且不创建语言
+        onNodeWithText("自定义语言").assertExists()
+        onNodeWithText("完成").performClick()
+        assertEquals("请输入语言名称", state.toast)
+        assertTrue(state.settings.customLanguages.isEmpty())
+        assertTrue(state.languageDraft?.name.isNullOrEmpty())
+
+        // 新语言默认使用当前语言的全部文案；这里改一个 key 验证「应用」只影响界面
+        onNodeWithContentDescription("语言名称").performTextReplacement("测试语言")
+        onNodeWithContentDescription("TAB_MINE").performTextReplacement("Mine!")
+        onNodeWithText("应用").performClick()
+        assertEquals("Mine!", state.strings.tabLabel(PanelTab.MINE))
+        // 应用只是预览，还没有写进语言列表
+        assertTrue(state.settings.customLanguages.isEmpty())
+        // 标签栏和编辑框里的 TAB_MINE 都已经是预览文案
+        onAllNodesWithText("Mine!").assertCountEquals(2)
+
+        // 完成才加入语言列表并立即使用
+        onNodeWithText("完成").performClick()
+        assertEquals(1, state.settings.customLanguages.size)
+        val language = state.settings.customLanguages.single()
+        assertEquals(language.id, state.settings.activeLanguageId)
+        assertEquals("测试语言", language.name)
+        assertEquals("Mine!", language.translations["TAB_MINE"])
+        assertEquals(language.id, db.settingsStore.load().activeLanguageId)
+        assertEquals(1, db.settingsStore.load().customLanguages.size)
+        onNodeWithText("测试语言").assertExists()
+
+        // 悬停自定义语言行后行尾出现 close，点击直接删除，并给出可撤销提示
+        onNodeWithText("测试语言").performMouseInput { moveTo(center) }
+        onNodeWithContentDescription("删除语言", useUnmergedTree = true).performClick()
+        assertTrue(state.settings.customLanguages.isEmpty())
+        assertEquals(Language.ZH, state.settings.language)
+        onNodeWithText("测试语言").assertDoesNotExist()
+        onNodeWithContentDescription("还原").performClick()
+        assertEquals(1, state.settings.customLanguages.size)
+        assertEquals(language.id, state.settings.resolvedLanguageId)
+        assertEquals(language.id, db.settingsStore.load().activeLanguageId)
+        onNodeWithText("测试语言").assertExists()
+
+        // 悬停后行尾的 edit 进入编辑页；完成后原位更新
+        onNodeWithText("测试语言").performMouseInput { moveTo(center) }
+        onNodeWithContentDescription("编辑语言", useUnmergedTree = true).performClick()
+        onNodeWithContentDescription("语言名称").performTextReplacement("测试语言2")
+        onNodeWithContentDescription("TAB_MINE").performTextReplacement("Mine2!")
+        onNodeWithText("完成").performClick()
+        val edited = state.settings.customLanguages.single()
+        assertEquals(language.id, edited.id)
+        assertEquals("测试语言2", edited.name)
+        assertEquals("Mine2!", edited.translations["TAB_MINE"])
+        assertEquals("Mine2!", state.strings.tabLabel(PanelTab.MINE))
+        onNodeWithText("测试语言2").assertExists()
+    }
+
+    @Test
+    fun `自定义语言导入只合并且导出包含全部 key`() = runComposeUiTest {
+        val root = Files.createTempDirectory("lucerna-ui-language-json").toFile()
+        val paths = AppPaths.at(root).also { it.ensure() }
+        val db = LucernaDb.inMemory()
+        val library = db.libraryStore
+        val actions = RecordingActions()
+        val state = LucernaState(
+            paths = paths,
+            settingsStore = db.settingsStore,
+            libraryStore = library,
+            actions = actions,
+            importer = Importer(paths, library),
+        )
+        state.selectTab(PanelTab.SETTINGS)
+
+        setContent {
+            LucernaTheme {
+                LucernaPanel(
+                    state = state,
+                    modifier = Modifier.size(392.dp, 752.dp),
+                )
+            }
+        }
+
+        onNodeWithContentDescription("语言").performClick()
+        onNodeWithContentDescription("添加语言").performClick()
+
+        actions.jsonToOpen = """
+            {
+              "TAB_MINE": "Home",
+              "UNKNOWN_KEY": "ignored",
+              "TAB_COLOR": 42
+            }
+        """.trimIndent()
+        onNodeWithText("导入 JSON").performClick()
+
+        val draft = state.languageDraft
+        assertNotNull(draft)
+        // 只合并已知且是字符串的 key；其它 key / 非字符串值保持原值
+        assertEquals("Home", draft.values["TAB_MINE"])
+        assertEquals("颜色", draft.values["TAB_COLOR"])
+        assertEquals(TranslationKeys.ALL.size, draft.values.size)
+
+        onNodeWithText("导出 JSON").performClick()
+        val exported = actions.savedJson.single()
+        assertTrue(exported.first.endsWith(".json"))
+        val rootJson = Json.parseToJsonElement(exported.second).jsonObject
+        assertEquals(TranslationKeys.ALL.size, rootJson.size)
+        assertEquals("Home", rootJson["TAB_MINE"]!!.jsonPrimitive.content)
+    }
+
+    @Test
+    fun `我的页色彩卡片右键可以预览`() = runComposeUiTest {
+        val root = Files.createTempDirectory("lucerna-ui-color-preview").toFile()
+        val paths = AppPaths.at(root).also { it.ensure() }
+        val actions = RecordingActions()
+        val db = LucernaDb.inMemory()
+        val library = db.libraryStore
+        var previewed: PreviewRequest? = null
+        val state = LucernaState(
+            paths = paths,
+            settingsStore = db.settingsStore,
+            libraryStore = library,
+            actions = actions,
+            importer = Importer(paths, library),
+            onPreviewRequest = { previewed = it },
+        )
+        val fill = ColorFill(kind = ColorKind.SOLID, colors = listOf(Rgb(0.9f, 0.3f, 0.2f)))
+        state.addAndApplyColor(fill)
+
+        setContent {
+            LucernaTheme {
+                LucernaPanel(
+                    state = state,
+                    modifier = Modifier.size(392.dp, 752.dp),
+                )
+            }
+        }
+
+        onNodeWithText("颜色 1").performClick()
+        onNodeWithContentDescription("颜色壁纸").performMouseInput { rightClick() }
+        onNodeWithText("预览").performClick()
+
+        val request = previewed
+        assertEquals(fill.normalized(), request?.colorFill)
+        assertEquals(WallpaperType.IMAGE, request?.item?.type)
+        assertTrue((request?.item?.width ?: 0) > 0 && (request?.item?.height ?: 0) > 0)
+    }
+
+    @Test
+    fun `空格预览优先悬停卡片再退回当前壁纸`() {
+        val root = Files.createTempDirectory("lucerna-ui-space-preview").toFile()
+        val paths = AppPaths.at(root).also { it.ensure() }
+        val actions = RecordingActions()
+        val db = LucernaDb.inMemory()
+        val library = db.libraryStore
+        val first = WallpaperItem("a", "a.png", WallpaperType.IMAGE, "/tmp/a.png", 1)
+        val second = WallpaperItem("b", "b.png", WallpaperType.IMAGE, "/tmp/b.png", 2)
+        library.save(LibraryData(listOf(first, second)))
+        var previewed: PreviewRequest? = null
+        val state = LucernaState(
+            paths = paths,
+            settingsStore = db.settingsStore,
+            libraryStore = library,
+            actions = actions,
+            importer = Importer(paths, library),
+            onPreviewRequest = { previewed = it },
+        )
+        state.applyItem(second)
+
+        // 没有悬停：预览当前壁纸
+        assertTrue(state.previewFromKeyboard())
+        assertEquals(second.id, previewed?.item?.id)
+
+        // 悬停卡片：优先预览悬停的那张
+        state.hoverItem(first)
+        assertTrue(state.previewFromKeyboard())
+        assertEquals(first.id, previewed?.item?.id)
     }
 
     @Test
@@ -479,7 +914,7 @@ class PanelSmokeTest {
             LucernaTheme {
                 LucernaPanel(
                     state = state,
-                    modifier = Modifier.size(392.dp, 736.dp),
+                    modifier = Modifier.size(392.dp, 752.dp),
                 )
             }
         }
@@ -497,6 +932,115 @@ class PanelSmokeTest {
         onNodeWithText("打开文件位置").performClick()
         assertEquals(listOf(photo.absolutePath), actions.revealedPaths)
     }
+
+    @Test
+    fun `导入页选中文件后空格可以预览并再次关闭`() = runComposeUiTest {
+        val root = Files.createTempDirectory("lucerna-ui-import-space").toFile()
+        val paths = AppPaths.at(root).also { it.ensure() }
+        val actions = RecordingActions()
+        val db = LucernaDb.inMemory()
+        val library = db.libraryStore
+        val previews = mutableListOf<PreviewRequest>()
+        val state = LucernaState(
+            paths = paths,
+            settingsStore = db.settingsStore,
+            libraryStore = library,
+            actions = actions,
+            importer = Importer(paths, library),
+            onPreviewRequest = { previews += it },
+        )
+        val browseDir = Files.createTempDirectory("lucerna-ui-import-space-files").toFile()
+        val photo = File(browseDir, "photo.png").apply { writeText("x") }
+        state.rememberImportDir(browseDir)
+        state.selectTab(PanelTab.IMPORT)
+
+        setContent {
+            LucernaTheme {
+                LucernaPanel(
+                    state = state,
+                    modifier = Modifier.size(392.dp, 752.dp),
+                )
+            }
+        }
+
+        waitUntil(timeoutMillis = 5_000) {
+            onAllNodesWithText("photo.png").fetchSemanticsNodes().isNotEmpty()
+        }
+        val metaBefore = onNodeWithText("1 B").getUnclippedBoundsInRoot().left
+        // 选中一个文件：导入页把它记为空格预览的目标
+        onNodeWithText("photo.png").performClick()
+        waitForIdle()
+        // 选中只换文字颜色 / 背景，不再插入勾图标，右侧的尺寸和大小不会跳
+        assertEquals(metaBefore.value, onNodeWithText("1 B").getUnclippedBoundsInRoot().left.value, 0.5f)
+        assertEquals(photo.absolutePath, state.importPreviewTargets.single().file.absolutePath)
+        assertTrue(state.previewImportSelection())
+        assertEquals(listOf(photo.absolutePath), previews.single().items.map { it.path })
+        assertEquals(WallpaperType.IMAGE, previews.single().item.type)
+
+        // 底部三个按钮等宽等高
+        val clearButton = onNodeWithText("清空").getUnclippedBoundsInRoot()
+        val importButton = onNodeWithText("导入 1 项").getUnclippedBoundsInRoot()
+        val importAllButton = onNodeWithText("导入全部").getUnclippedBoundsInRoot()
+        val importWidth = (importButton.right - importButton.left).value
+        val importHeight = (importButton.bottom - importButton.top).value
+        assertEquals(importWidth, (clearButton.right - clearButton.left).value, 0.5f)
+        assertEquals(importHeight, (clearButton.bottom - clearButton.top).value, 0.5f)
+        assertEquals(importWidth, (importAllButton.right - importAllButton.left).value, 0.5f)
+        assertEquals(importHeight, (importAllButton.bottom - importAllButton.top).value, 0.5f)
+        // 底栏和面板底部同样留 16dp
+        assertEquals(736f, importButton.bottom.value, 0.5f)
+
+        // 普通点击已经是选中项时保持单选（macOS 行为），不会取消选中
+        onNodeWithText("photo.png").performClick()
+        waitForIdle()
+        assertEquals(listOf(photo.absolutePath), state.importPreviewTargets.map { it.file.absolutePath })
+        assertTrue(state.previewImportSelection())
+        assertEquals(2, previews.size)
+
+        // 双击和按空格一样打开预览
+        onNodeWithText("photo.png").performMouseInput { doubleClick() }
+        waitForIdle()
+        assertEquals(3, previews.size)
+        assertEquals(listOf(photo.absolutePath), previews.last().items.map { it.path })
+    }
+
+    @Test
+    fun `导入页文件列表的尺寸和大小靠右对齐`() = runComposeUiTest {
+        val root = Files.createTempDirectory("lucerna-ui-import-meta").toFile()
+        val paths = AppPaths.at(root).also { it.ensure() }
+        val actions = RecordingActions()
+        val db = LucernaDb.inMemory()
+        val library = db.libraryStore
+        val state = LucernaState(
+            paths = paths,
+            settingsStore = db.settingsStore,
+            libraryStore = library,
+            actions = actions,
+            importer = Importer(paths, library),
+        )
+        val browseDir = Files.createTempDirectory("lucerna-ui-import-meta-files").toFile()
+        File(browseDir, "a.png").writeBytes(ByteArray(1))
+        File(browseDir, "a-very-long-file-name.png").writeBytes(ByteArray(2048))
+        state.rememberImportDir(browseDir)
+        state.selectTab(PanelTab.IMPORT)
+
+        setContent {
+            LucernaTheme {
+                LucernaPanel(
+                    state = state,
+                    modifier = Modifier.size(392.dp, 752.dp),
+                )
+            }
+        }
+
+        waitUntil(timeoutMillis = 5_000) {
+            onAllNodesWithText("a-very-long-file-name.png").fetchSemanticsNodes().isNotEmpty()
+        }
+        val shortMeta = onNodeWithText("1 B").getUnclippedBoundsInRoot()
+        val longMeta = onNodeWithText("2.0 KB").getUnclippedBoundsInRoot()
+        // 名称长短不同，右侧的尺寸 / 大小仍共用同一条右边缘
+        assertEquals(shortMeta.right.value, longMeta.right.value, 0.5f)
+    }
 }
 
 private class RecordingActions : WallpaperActions {
@@ -505,6 +1049,8 @@ private class RecordingActions : WallpaperActions {
     val trayIconStyles = mutableListOf<TrayIconStyle>()
     val revealedPaths = mutableListOf<String>()
     val videoSpeeds = mutableListOf<Float>()
+    var jsonToOpen: String? = null
+    val savedJson = mutableListOf<Pair<String, String>>()
 
     override fun applyLibrary(item: WallpaperItem) {
         appliedItems += item
@@ -528,11 +1074,18 @@ private class RecordingActions : WallpaperActions {
     override fun setTrayIconStyle(style: TrayIconStyle) {
         trayIconStyles += style
     }
+
     override fun openWallpaperSettings() = Unit
-    override fun testScreensaver() = Unit
     override fun openFileLocation(path: String) {
         revealedPaths += path
     }
+
     override fun openDirectory(path: String) = Unit
+    override fun openJsonFile(title: String): String? = jsonToOpen
+    override fun saveJsonFile(title: String, suggestedName: String, content: String): Boolean {
+        savedJson += suggestedName to content
+        return true
+    }
+
     override fun quit() = Unit
 }

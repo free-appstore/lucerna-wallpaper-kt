@@ -25,6 +25,7 @@ import org.openani.mediamp.compose.MediampPlayerSurface
 import org.openani.mediamp.features.AspectRatioMode
 import org.openani.mediamp.features.AudioLevelController
 import org.openani.mediamp.features.VideoAspectRatio
+import org.openani.mediamp.mpv.MpvMediampPlayerFactory
 import org.openani.mediamp.playUri
 import kotlin.time.Duration.Companion.seconds
 
@@ -38,22 +39,26 @@ import kotlin.time.Duration.Companion.seconds
  * @param muted 是否静音，与 [volume] 独立，切回有声时能恢复原音量
  * @param loop 播放结束后是否从头循环
  * @param onVideoSize 播放器读到媒体信息后回报视频显示宽高（预览窗口据此调整窗口比例）
+ * @param onController 播放器就绪后回报控制状态，供预览窗口画进度条和播放按钮
  */
 @Composable
 fun VideoSurface(
     path: String,
+    unavailableText: String,
     modifier: Modifier = Modifier,
     volume: Float = 1f,
     muted: Boolean = true,
     loop: Boolean = true,
     onVideoSize: (width: Int, height: Int) -> Unit = { _, _ -> },
+    onController: (VideoPreviewController) -> Unit = {},
 ) {
     val creation = remember(path) {
-        runCatching { MediampPlayerFactoryLoader.first().create(Any(), Dispatchers.Main) }
+        runCatching { createPreviewPlayer() }
     }
     val player = creation.getOrNull()
     if (player == null) {
         VideoUnavailable(
+            unavailableText = unavailableText,
             message = creation.exceptionOrNull()?.message,
             modifier = modifier,
         )
@@ -61,9 +66,20 @@ fun VideoSurface(
     }
 
     val loopState = rememberUpdatedState(loop)
+    val controller = remember(player) { VideoPreviewController(player, path) }
+
+    LaunchedEffect(controller) {
+        controller.observe()
+    }
+    LaunchedEffect(controller) {
+        onController(controller)
+    }
 
     DisposableEffect(player) {
-        onDispose { runCatching { player.close() } }
+        onDispose {
+            controller.close()
+            runCatching { player.close() }
+        }
     }
 
     LaunchedEffect(
@@ -115,8 +131,31 @@ fun VideoSurface(
     MediampPlayerSurface(player, modifier)
 }
 
+/** 预览播放器最多按 60fps 出帧，超出的帧交给 mpv 丢掉。 */
+private const val PREVIEW_DISPLAY_FPS = "60"
+
+/**
+ * 创建预览用的 MediaMP 播放器。
+ *
+ * 4K / 240fps 之类的素材如果每帧都触发一次 Compose 窗口重绘，会超过显示器刷新率，
+ * 表现为视频闪屏。这里让 mpv 按 60fps 对齐显示并丢弃多余的帧（不改音频采样），
+ * 解码仍然逐帧；其它后端保持默认创建方式。
+ */
+private fun createPreviewPlayer(): MediampPlayer {
+    val factory = MediampPlayerFactoryLoader.first()
+    return if (factory is MpvMediampPlayerFactory) {
+        factory.create(Any(), Dispatchers.Main) { handle ->
+            handle.option("video-sync", "display-vdrop")
+            handle.option("display-fps", PREVIEW_DISPLAY_FPS)
+        }
+    } else {
+        factory.create(Any(), Dispatchers.Main)
+    }
+}
+
 @Composable
 private fun VideoUnavailable(
+    unavailableText: String,
     message: String?,
     modifier: Modifier = Modifier,
 ) {
@@ -125,7 +164,7 @@ private fun VideoUnavailable(
         contentAlignment = Alignment.Center,
     ) {
         BasicText(
-            "视频解码器不可用" + (message?.let { "\n$it" } ?: ""),
+            unavailableText + (message?.let { "\n$it" } ?: ""),
             style = TextStyle(fontSize = 11.sp, color = Color(0xFFFF9E9E)),
         )
     }

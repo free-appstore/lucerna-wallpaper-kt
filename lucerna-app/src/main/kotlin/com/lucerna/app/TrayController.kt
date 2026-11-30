@@ -64,7 +64,7 @@ class TrayController(
         runCatching {
             icon.image = createTrayImage(style)
             scheduleTrayTemplate()
-            println("[Lucerna] tray icon style=${style.label}")
+            println("[Lucerna] tray icon style=${style.name}")
         }.onFailure { println("[Lucerna] tray icon style failed: ${it.message}") }
     }
 
@@ -125,8 +125,13 @@ class TrayController(
     }
 
     private companion object {
-        /** 状态栏视图出现 / AWT 换图后重新设置 template 的时间点。 */
-        private val TEMPLATE_RETRY_DELAYS_MS = longArrayOf(0, 80, 250, 600, 1200)
+        /**
+         * 状态栏视图出现 / AWT 换图后重新设置 template 的时间点。
+         *
+         * AWT 把图片交给 AppKit 是异步的，冷启动时状态栏视图可能比一秒更晚才建好；
+         * 每次都重设一遍 template 并让视图重画，直到图标已经被系统按菜单栏颜色渲染。
+         */
+        private val TEMPLATE_RETRY_DELAYS_MS = longArrayOf(0, 80, 250, 600, 1200, 2000, 3000, 4500)
 
         /** 萤火虫的绘制尺寸（坐标系原点）。 */
         private const val DESIGN = 88
@@ -253,15 +258,39 @@ class TrayController(
             val oldComposite = g.composite
             g.composite = AlphaComposite.Clear
             gapStroke(size * 0.018f)
-            g.drawArc((cx - size * 0.10f).toInt(), (size * 0.44f).toInt(), (size * 0.20f).toInt(), (size * 0.16f).toInt(), 200, 140)
-            g.drawArc((cx - size * 0.10f).toInt(), (size * 0.53f).toInt(), (size * 0.20f).toInt(), (size * 0.16f).toInt(), 200, 140)
+            g.drawArc(
+                (cx - size * 0.10f).toInt(),
+                (size * 0.44f).toInt(),
+                (size * 0.20f).toInt(),
+                (size * 0.16f).toInt(),
+                200,
+                140
+            )
+            g.drawArc(
+                (cx - size * 0.10f).toInt(),
+                (size * 0.53f).toInt(),
+                (size * 0.20f).toInt(),
+                (size * 0.16f).toInt(),
+                200,
+                140
+            )
             g.composite = oldComposite
 
             // 触角
             g.color = Color.WHITE
             gapStroke(size * 0.026f)
-            g.drawLine((cx - size * 0.04f).toInt(), (size * 0.27f).toInt(), (size * 0.28f).toInt(), (size * 0.09f).toInt())
-            g.drawLine((cx + size * 0.04f).toInt(), (size * 0.27f).toInt(), (size * 0.72f).toInt(), (size * 0.09f).toInt())
+            g.drawLine(
+                (cx - size * 0.04f).toInt(),
+                (size * 0.27f).toInt(),
+                (size * 0.28f).toInt(),
+                (size * 0.09f).toInt()
+            )
+            g.drawLine(
+                (cx + size * 0.04f).toInt(),
+                (size * 0.27f).toInt(),
+                (size * 0.72f).toInt(),
+                (size * 0.09f).toInt()
+            )
         }
 
         /** 彩色版：原本的暖色配色。 */
@@ -319,8 +348,22 @@ class TrayController(
             // 腹部环节
             g.color = segmentColor
             g.stroke = BasicStroke(size * 0.020f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND)
-            g.drawArc((cx - size * 0.10f).toInt(), (size * 0.44f).toInt(), (size * 0.20f).toInt(), (size * 0.16f).toInt(), 200, 140)
-            g.drawArc((cx - size * 0.10f).toInt(), (size * 0.53f).toInt(), (size * 0.20f).toInt(), (size * 0.16f).toInt(), 200, 140)
+            g.drawArc(
+                (cx - size * 0.10f).toInt(),
+                (size * 0.44f).toInt(),
+                (size * 0.20f).toInt(),
+                (size * 0.16f).toInt(),
+                200,
+                140
+            )
+            g.drawArc(
+                (cx - size * 0.10f).toInt(),
+                (size * 0.53f).toInt(),
+                (size * 0.20f).toInt(),
+                (size * 0.16f).toInt(),
+                200,
+                140
+            )
 
             // 头部
             val head = Ellipse2D.Float(cx - size * 0.080f, size * 0.25f, size * 0.16f, size * 0.16f)
@@ -333,8 +376,18 @@ class TrayController(
             // 触角：用亮黄色，深色菜单栏上也看得清，稍加粗一档
             g.color = Color(0xFF, 0xE0, 0x8F)
             g.stroke = BasicStroke(size * 0.032f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND)
-            g.drawLine((cx - size * 0.04f).toInt(), (size * 0.27f).toInt(), (size * 0.28f).toInt(), (size * 0.09f).toInt())
-            g.drawLine((cx + size * 0.04f).toInt(), (size * 0.27f).toInt(), (size * 0.72f).toInt(), (size * 0.09f).toInt())
+            g.drawLine(
+                (cx - size * 0.04f).toInt(),
+                (size * 0.27f).toInt(),
+                (size * 0.28f).toInt(),
+                (size * 0.09f).toInt()
+            )
+            g.drawLine(
+                (cx + size * 0.04f).toInt(),
+                (size * 0.27f).toInt(),
+                (size * 0.72f).toInt(),
+                (size * 0.09f).toInt()
+            )
         }
     }
 }

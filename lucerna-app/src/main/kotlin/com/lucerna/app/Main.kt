@@ -23,19 +23,17 @@ import androidx.compose.ui.window.application
 import androidx.compose.ui.window.rememberWindowState
 import com.lucerna.app.platform.*
 import com.lucerna.core.model.TrayIconStyle
-import com.lucerna.core.paths.AppPaths
 import com.lucerna.core.model.WallpaperType
 import com.lucerna.media.probeVideoSize
+import com.lucerna.ui.i18n.LocalStrings
 import com.lucerna.ui.panel.LucernaPanel
+import com.lucerna.ui.preview.PREVIEW_FILMSTRIP_WIDTH
 import com.lucerna.ui.preview.PreviewWindowContent
+import com.lucerna.ui.state.MineFilter
 import com.lucerna.ui.state.PanelTab
 import com.lucerna.ui.state.PreviewRequest
 import com.lucerna.ui.theme.LucernaTheme
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
+import kotlinx.coroutines.*
 import java.awt.Dimension
 import java.awt.event.WindowEvent
 import java.awt.event.WindowFocusListener
@@ -43,8 +41,10 @@ import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 
 private const val PANEL_WIDTH = 392
-/** 高度正好容纳「色彩」页：头部 66 + 分页 36 + 上下 12 + 页内容 610。 */
-private const val PANEL_HEIGHT = 736
+
+/** 高度正好容纳「色彩」页：头部 66 + 菜单上 8 + 分页 36 + 菜单下 16 + 页内容 610 + 下 16。 */
+private const val PANEL_HEIGHT = 752
+
 /** 预览窗口展开 / 收起的动画时长。 */
 private const val PREVIEW_OPEN_MS = 200
 private const val PREVIEW_CLOSE_MS = 150
@@ -130,24 +130,54 @@ fun main(args: Array<String>) {
         val previewScope = rememberCoroutineScope()
         var previewJob by remember { mutableStateOf<Job?>(null) }
 
+        /** 把键盘焦点还给面板；预览关掉后还要靠它接收下一次空格。 */
+        fun focusPanelWindow() {
+            val window = panelWindow ?: return
+            if (!window.isShowing) return
+            MacNative.activateApp()
+            window.toFront()
+            window.requestFocus()
+            window.requestFocusInWindow()
+        }
+
+        /** 预览窗口销毁需要一点时间，焦点可能晚一两帧才回得来，失败就重试几次。 */
+        fun restorePanelFocus() {
+            panelScope.launch {
+                repeat(6) {
+                    if (!panelOpen || !panelVisible) return@launch
+                    focusPanelWindow()
+                    delay(35.milliseconds)
+                    if (panelWindow?.isFocused == true) return@launch
+                }
+            }
+        }
+
         fun openPreview(request: PreviewRequest) {
             previewJob?.cancel()
             previewBusy = true
             previewJob = previewScope.launch {
-                val size = withContext(Dispatchers.IO) { request.item.mediaSizeForPreview() }
-                    ?: if (request.item.type == WallpaperType.VIDEO) {
+                val startItem = request.item
+                val size = withContext(Dispatchers.IO) { startItem.mediaSizeForPreview() }
+                    ?: if (startItem.type == WallpaperType.VIDEO) {
                         // 允许等一会儿：先读到真实比例再开窗，避免先按占位比例打开再跳一下
-                        probeVideoSize(request.item.path, timeout = 3.seconds)
+                        probeVideoSize(startItem.path, timeout = 3.seconds)
                     } else {
                         null
                     }
                 val (mediaWidth, mediaHeight) = size ?: FallbackMediaSize
                 previewProgress.snapTo(0f)
                 previewSession = PreviewSession(
-                    item = request.item,
-                    bounds = PanelPlacement.previewBounds(mediaWidth, mediaHeight),
+                    items = request.items,
+                    index = request.index,
+                    // 多选预览时给左侧缩略图列表预留宽度，画面区仍保持媒体比例
+                    bounds = PanelPlacement.previewBounds(
+                        mediaWidth = mediaWidth,
+                        mediaHeight = mediaHeight,
+                        extraWidth = if (request.items.size > 1) PREVIEW_FILMSTRIP_WIDTH else 0,
+                    ),
                     anchor = request.anchor,
                     mediaSizeKnown = size != null,
+                    colorFill = request.colorFill,
                 )
                 previewBusy = false
                 previewProgress.animateTo(
@@ -166,12 +196,20 @@ fun main(args: Array<String>) {
                     targetValue = 0f,
                     animationSpec = tween(PREVIEW_CLOSE_MS, easing = FastOutLinearInEasing),
                 )
-                if (previewSession === session) previewSession = null
+                if (previewSession === session) {
+                    previewSession = null
+                    // 预览窗口关掉后 macOS 不一定把键盘焦点交回面板；
+                    // 不主动要回来的话，下一次空格就没有窗口接收了。
+                    restorePanelFocus()
+                }
             }
         }
 
         val state = remember {
             environment.createState { request -> openPreview(request) }
+        }
+        LaunchedEffect(state) {
+            state.ensureVideoThumbnails()
         }
         val initialBounds = remember { PanelPlacement.panelBounds(PANEL_WIDTH, PANEL_HEIGHT) }
         val panelWindowState = rememberWindowState(
@@ -303,11 +341,31 @@ fun main(args: Array<String>) {
                 alwaysOnTop = true,
                 focusable = true,
                 onPreviewKeyEvent = { event ->
-                    if (event.type == KeyEventType.KeyDown && event.key == Key.Escape) {
-                        hidePanel()
-                        true
-                    } else {
-                        false
+                    when {
+                        event.type == KeyEventType.KeyDown && event.key == Key.Escape -> {
+                            hidePanel()
+                            true
+                        }
+                        // 「我的」页按空格预览：悬停的卡片 > 当前壁纸 > 当前分类第一项；
+                        // 「导入」页按空格预览当前选中的文件。预览已经打开时再按空格关闭它
+                        event.type == KeyEventType.KeyDown &&
+                                event.key == Key.Spacebar &&
+                                (state.tab == PanelTab.MINE || state.tab == PanelTab.IMPORT) -> {
+                            when {
+                                previewSession != null -> {
+                                    closePreview()
+                                    true
+                                }
+
+                                previewBusy -> false
+
+                                state.tab == PanelTab.IMPORT -> state.previewImportSelection()
+
+                                else -> state.previewFromKeyboard()
+                            }
+                        }
+
+                        else -> false
                     }
                 },
             ) {
@@ -337,7 +395,7 @@ fun main(args: Array<String>) {
                         }
                     })
                 }
-                LucernaTheme {
+                LucernaTheme(state.settings.appearance) {
                     // 展开 / 收起：缩放与透明度一起从 0 到 1
                     Box(
                         modifier = Modifier
@@ -370,14 +428,17 @@ fun main(args: Array<String>) {
                 Window(
                     onCloseRequest = { closePreview() },
                     state = previewWindowState,
-                    title = "预览 - ${session.item.name}",
+                    title = state.strings.previewTitle(session.item.name),
                     undecorated = true,
                     transparent = true,
                     resizable = false,
                     alwaysOnTop = true,
                     focusable = true,
+                    // 兜底：AWT dispatcher 还没装好或窗口刚获得焦点时，Compose 也能关掉预览
                     onPreviewKeyEvent = { event ->
-                        if (event.type == KeyEventType.KeyDown && event.key == Key.Escape) {
+                        if (event.type == KeyEventType.KeyDown &&
+                            (event.key == Key.Escape || event.key == Key.Spacebar)
+                        ) {
                             closePreview()
                             true
                         } else {
@@ -399,33 +460,40 @@ fun main(args: Array<String>) {
                         window.requestFocus()
                         MacNative.activateApp()
                     }
-                    LucernaTheme {
-                        // 窗口本身停在屏幕中央，内容以光标为原点 0→1 缩放并淡入 / 淡出
-                        Box(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .graphicsLayer {
-                                    val progress = previewProgress.value
-                                    scaleX = progress
-                                    scaleY = progress
-                                    alpha = progress
-                                    this.transformOrigin = transformOrigin
-                                },
+                    LucernaTheme(state.settings.appearance) {
+                        CompositionLocalProvider(
+                            LocalStrings provides state.strings,
                         ) {
-                            PreviewWindowContent(
-                                item = session.item,
-                                volume = state.settings.volume,
-                                muted = !state.settings.audioEnabled,
-                                onVideoSize = { width, height ->
-                                    if (!session.mediaSizeKnown) {
-                                        previewSession = session.copy(
-                                            bounds = PanelPlacement.previewBounds(width, height),
-                                            mediaSizeKnown = true,
-                                        )
-                                    }
-                                },
-                                onClose = { closePreview() },
-                            )
+                            // 窗口本身停在屏幕中央，内容以光标为原点 0→1 缩放并淡入 / 淡出
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .graphicsLayer {
+                                        val progress = previewProgress.value
+                                        scaleX = progress
+                                        scaleY = progress
+                                        alpha = progress
+                                        this.transformOrigin = transformOrigin
+                                    },
+                            ) {
+                                PreviewWindowContent(
+                                    items = session.items,
+                                    startIndex = session.index,
+                                    volume = state.settings.volume,
+                                    muted = !state.settings.audioEnabled,
+                                    colorFill = session.colorFill,
+                                    onVideoSize = { width, height ->
+                                        // 只在单个视频的尺寸还未知时校正窗口；多选切换时不改窗口大小
+                                        if (!session.mediaSizeKnown && session.items.size == 1) {
+                                            previewSession = session.copy(
+                                                bounds = PanelPlacement.previewBounds(width, height),
+                                                mediaSizeKnown = true,
+                                            )
+                                        }
+                                    },
+                                    onClose = { closePreview() },
+                                )
+                            }
                         }
                     }
                 }
@@ -438,6 +506,10 @@ fun main(args: Array<String>) {
                 "import" -> state.selectTab(PanelTab.IMPORT)
                 "settings" -> state.selectTab(PanelTab.SETTINGS)
                 "mine" -> state.selectTab(PanelTab.MINE)
+                "video" -> {
+                    state.selectTab(PanelTab.MINE)
+                    state.selectMineFilter(MineFilter.VIDEO)
+                }
             }
             when (System.getenv("LUCERNA_SMOKE_PREVIEW")?.lowercase()) {
                 "video" -> state.items.firstOrNull { it.type == WallpaperType.VIDEO }?.let {

@@ -54,6 +54,22 @@ class ColorRendererTest {
     }
 
     @Test
+    fun `自定义色点位置决定渐变范围`() {
+        val fill = ColorFill(
+            kind = ColorKind.GRADIENT,
+            colors = listOf(Rgb.Black, Rgb.White),
+            angle = 0f,
+            stops = listOf(0f, 0.25f),
+        )
+        val image = ColorRenderer.render(fill, 400, 100)
+        // 25% 之前完成过渡，之后保持白色
+        val middle = Color(image.getRGB(200, 50))
+        assertTrue(middle.red > 240, "色点右侧应已是白色，实际 $middle")
+        val early = Color(image.getRGB(50, 50))
+        assertTrue(early.red in 100..160, "12.5% 处应约半程过渡，实际 $early")
+    }
+
+    @Test
     fun `纯色整张图一致`() {
         val fill = ColorFill(kind = ColorKind.SOLID, colors = listOf(Rgb.of(0x123456)))
         val image = ColorRenderer.render(fill, 64, 64)

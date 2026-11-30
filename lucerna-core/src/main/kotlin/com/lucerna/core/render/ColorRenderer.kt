@@ -61,15 +61,30 @@ object ColorRenderer {
             return
         }
         val (start, end) = gradientEndpoints(fill.angle, width.toFloat() / height)
-        val fractions = FloatArray(count) { index -> index.toFloat() / (count - 1) }
-        val colors = Array(count) { index -> fill.colors[index].toAwt() }
+        val positions = fill.stopPositions()
+        // Java2D 要求色标位置递增；重合的色点合并成硬边，后一个颜色生效
+        val fractions = ArrayList<Float>(count)
+        val paintColors = ArrayList<Color>(count)
+        fill.colors.forEachIndexed { index, rgb ->
+            val position = positions.getOrElse(index) { index.toFloat() / (count - 1) }
+            if (fractions.isNotEmpty() && position - fractions.last() < 0.0005f) {
+                paintColors[paintColors.lastIndex] = rgb.toAwt()
+            } else {
+                fractions += position
+                paintColors += rgb.toAwt()
+            }
+        }
+        if (fractions.size < 2) {
+            paintSolid(g, fill.colorAt(0), width, height)
+            return
+        }
         val paint = LinearGradientPaint(
             start.x * width,
             start.y * height,
             end.x * width,
             end.y * height,
-            fractions,
-            colors,
+            fractions.toFloatArray(),
+            paintColors.toTypedArray(),
             MultipleGradientPaint.CycleMethod.NO_CYCLE,
         )
         g.paint = paint

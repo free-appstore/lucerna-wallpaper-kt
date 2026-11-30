@@ -54,9 +54,11 @@ internal object MacWallpaperStore {
     /**
      * 把图片写进壁纸库里所有 Space / 所有屏幕的桌面配置，并让壁纸服务重新读取。
      *
-     * 返回 true 表示回读确认「每个桌面都已经是这张图」。
+     * @param isStale 连续换壁纸时返回 true：这次同步已经被新壁纸取代，
+     *   不再重启壁纸服务（重启会让桌面闪一下，交给最新那张去做）。
+     * @return true 表示回读确认「每个桌面都已经是这张图」（或被新请求取代）。
      */
-    fun applyToAllSpaces(imagePath: String): Boolean {
+    fun applyToAllSpaces(imagePath: String, isStale: () -> Boolean = { false }): Boolean {
         if (DesktopOs.current != DesktopOs.MACOS) return false
         val store = storeFile
         if (!store.isFile) return false
@@ -67,7 +69,10 @@ internal object MacWallpaperStore {
             var root = PropertyListParser.parse(store) as? NSDictionary ?: return false
             val (matchedAlready, totalAlready) = status(root, target)
             if (totalAlready == 0) return false
-            if (matchedAlready == totalAlready) return true
+            if (matchedAlready == totalAlready) {
+                println("[Lucerna] wallpaper store already up to date ($matchedAlready/$totalAlready), skip agent restart")
+                return true
+            }
 
             var backupTaken = false
             repeat(MAX_SYNC_ATTEMPTS) { attempt ->
@@ -80,6 +85,10 @@ internal object MacWallpaperStore {
                 // 先写盘再重启壁纸服务：服务启动时会读这个文件，
                 // 反过来（先杀再写）会被 launchd 立刻拉起的新进程读到旧内容
                 writeAtomically(BinaryPropertyListWriter.writeToArray(root))
+                if (isStale()) {
+                    println("[Lucerna] wallpaper store sync superseded, skip agent restart")
+                    return true
+                }
                 restartWallpaperAgent()
 
                 val (matched, total) = readStatus(store, target)
@@ -96,7 +105,7 @@ internal object MacWallpaperStore {
         }.getOrElse { error ->
             println("[Lucerna] wallpaper store failed: ${error.message}")
             restoreBackup()
-            restartWallpaperAgent()
+            if (!isStale()) restartWallpaperAgent()
             false
         }
     }

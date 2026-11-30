@@ -44,10 +44,12 @@ object PanelPlacement {
     /**
      * 预览窗口：居中显示在当前（鼠标所在）屏幕，高度为屏幕的一半，
      * 中间的画面区域按媒体宽高比自适应。
+     *
+     * [extraWidth] 给左侧缩略图列表预留宽度：窗口变宽，画面区仍保持媒体比例。
      */
-    fun previewBounds(mediaWidth: Int, mediaHeight: Int): Rectangle {
+    fun previewBounds(mediaWidth: Int, mediaHeight: Int, extraWidth: Int = 0): Rectangle {
         val screen = pointerScreenConfig(pointerLocation()).bounds
-        val size = previewWindowSize(screen.width, screen.height, mediaWidth, mediaHeight)
+        val size = previewWindowSize(screen.width, screen.height, mediaWidth, mediaHeight, extraWidth)
         return Rectangle(
             screen.x + (screen.width - size.width) / 2,
             screen.y + (screen.height - size.height) / 2,
@@ -67,6 +69,7 @@ object PanelPlacement {
         screenHeight: Int,
         mediaWidth: Int,
         mediaHeight: Int,
+        extraWidth: Int = 0,
     ): Dimension {
         val aspect = if (mediaWidth > 0 && mediaHeight > 0) {
             mediaWidth.toFloat() / mediaHeight
@@ -75,13 +78,13 @@ object PanelPlacement {
         }
         val windowHeight = (screenHeight / 2).coerceAtLeast(PREVIEW_CHROME_HEIGHT + 1)
         val contentHeight = windowHeight - PREVIEW_CHROME_HEIGHT
-        val maxContentWidth = (screenWidth - 2 * EDGE).coerceAtLeast(1)
+        val maxContentWidth = (screenWidth - 2 * EDGE - extraWidth).coerceAtLeast(1)
         val contentWidth = (contentHeight * aspect).roundToInt().coerceAtLeast(1)
         return if (contentWidth <= maxContentWidth) {
-            Dimension(contentWidth, windowHeight)
+            Dimension(contentWidth + extraWidth, windowHeight)
         } else {
             val height = (maxContentWidth / aspect).roundToInt().coerceAtLeast(1)
-            Dimension(maxContentWidth, height + PREVIEW_CHROME_HEIGHT)
+            Dimension(maxContentWidth + extraWidth, height + PREVIEW_CHROME_HEIGHT)
         }
     }
 

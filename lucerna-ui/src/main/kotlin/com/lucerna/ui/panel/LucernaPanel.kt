@@ -15,14 +15,17 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.lucerna.core.util.MemoryStats
 import com.lucerna.ui.components.FireflyLogo
 import com.lucerna.ui.components.PowerGlyph
+import com.lucerna.ui.components.RefreshGlyph
+import com.lucerna.ui.i18n.LocalStrings
 import com.lucerna.ui.pages.ColorPage
 import com.lucerna.ui.pages.ImportPage
 import com.lucerna.ui.pages.MinePage
@@ -32,13 +35,15 @@ import com.lucerna.ui.state.PanelTab
 import com.lucerna.ui.theme.LucernaColors
 import com.lucerna.ui.theme.LucernaText
 import kotlin.math.abs
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 import kotlin.time.Duration.Companion.seconds
 
 /**
  * 状态栏弹出的主面板。
  *
- * 尺寸固定为 392×736（正好装下「色彩」页），四周留出 1px 半透明描边和一圈阴影；
+ * 尺寸固定为 392×752（正好装下「色彩」页），四周留出 1px 半透明描边和一圈阴影；
  * 分页内容自行排布，面板本身不滚动。
  */
 @Composable
@@ -46,24 +51,41 @@ fun LucernaPanel(
     state: LucernaState,
     modifier: Modifier = Modifier,
 ) {
+    CompositionLocalProvider(LocalStrings provides state.strings) {
+        PanelBody(state, modifier)
+    }
+}
+
+@Composable
+private fun PanelBody(
+    state: LucernaState,
+    modifier: Modifier,
+) {
     Box(
         modifier = modifier
             .fillMaxSize()
             .shadow(28.dp, RoundedCornerShape(18.dp), clip = false)
-            .clip(RoundedCornerShape(18.dp))
-            .background(LucernaColors.panelBrush)
-            .border(1.dp, LucernaColors.Border, RoundedCornerShape(18.dp)),
+            .clip(RoundedCornerShape(18.dp)),
     ) {
+        // 每个分页有自己的一套渐变配色与光晕位置，切换时颜色和角度一起补间
+        PanelBackdrop(
+            tab = state.tab,
+            modifier = Modifier.fillMaxSize(),
+        )
         Column(Modifier.fillMaxSize()) {
             PanelHeader(
                 memoryMb = rememberMemoryMegabytes(),
                 onClose = { state.actions.quit() },
             )
+            // 一级菜单离头部近一点，下方仍留 16dp
+            Spacer(Modifier.height(8.dp))
             TabBar(
                 current = state.tab,
                 onSelect = state::selectTab,
             )
-            Box(Modifier.weight(1f).fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 12.dp)) {
+            Spacer(Modifier.height(16.dp))
+            // 页面内容距面板左右各 16dp，底部同样由外面的 16dp 承担
+            Box(Modifier.weight(1f).fillMaxWidth().padding(horizontal = 16.dp)) {
                 when (state.tab) {
                     PanelTab.MINE -> MinePage(state)
                     PanelTab.COLOR -> ColorPage(state)
@@ -71,8 +93,14 @@ fun LucernaPanel(
                     PanelTab.SETTINGS -> SettingsPage(state)
                 }
             }
-            Spacer(Modifier.height(12.dp))
+            Spacer(Modifier.height(16.dp))
         }
+        // 描边叠在动态背景之上，避免被极光渐变盖住
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .border(1.dp, LucernaColors.Border, RoundedCornerShape(18.dp)),
+        )
         ToastOverlay(state)
     }
 }
@@ -82,28 +110,38 @@ private fun PanelHeader(
     memoryMb: Long,
     onClose: () -> Unit,
 ) {
-    Row(
-        modifier = Modifier.fillMaxWidth().height(66.dp).padding(start = 16.dp, end = 12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        FireflyLogo(Modifier.size(40.dp))
-        Spacer(Modifier.width(10.dp))
-        Column(Modifier.weight(1f)) {
-            Text(
-                text = "Lucerna",
-                style = LucernaText.title,
-            )
-            Text(
-                text = "灵萤 · 桌面壁纸 · 内存 $memoryMb MB",
-                style = LucernaText.subtitle,
-                modifier = Modifier.padding(top = 3.dp),
-            )
+    val strings = LocalStrings.current
+    Box(Modifier.fillMaxWidth().height(66.dp)) {
+        Row(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(start = 16.dp, end = 16.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            FireflyLogo(Modifier.size(40.dp))
+            Spacer(Modifier.width(10.dp))
+            Column(Modifier.weight(1f)) {
+                Text(
+                    text = strings.appName,
+                    style = LucernaText.title,
+                )
+                Text(
+                    text = strings.panelSubtitle(memoryMb),
+                    style = LucernaText.subtitle,
+                    modifier = Modifier.padding(top = 3.dp),
+                )
+            }
+            // 给右上角电源按钮留出位置，避免标题文字被盖住
+            Spacer(Modifier.width(38.dp))
         }
+        // 右侧与下方 TabBar / 页面内容的 16dp 对齐；上边距也和右边距一样是 16dp
         Box(
             modifier = Modifier
+                .align(Alignment.TopEnd)
+                .padding(top = 16.dp, end = 16.dp)
                 .size(28.dp)
                 .clip(RoundedCornerShape(8.dp))
-                .background(Color(0x1FFF7A7A))
+                .background(LucernaColors.Danger.copy(alpha = 0.12f))
                 .clickable(onClick = onClose),
             contentAlignment = Alignment.Center,
         ) {
@@ -118,6 +156,9 @@ private fun TabBar(
     onSelect: (PanelTab) -> Unit,
 ) {
     val tabs = PanelTab.entries
+    val strings = LocalStrings.current
+    // 选中态的滑块是实心强调色，文字用主题给出的对比色
+    val selectedInk = LucernaColors.OnAccent
     val spacing = 3.dp
     // 选中状态的滑块在分页之间平移，而不是直接跳过去
     val progress by animateFloatAsState(
@@ -131,7 +172,7 @@ private fun TabBar(
             .padding(horizontal = 16.dp)
             .height(36.dp)
             .clip(RoundedCornerShape(10.dp))
-            .background(Color(0x0CFFFFFF))
+            .background(LucernaColors.SurfaceSubtle)
             .border(1.dp, LucernaColors.Border, RoundedCornerShape(10.dp))
             .padding(3.dp),
     ) {
@@ -143,7 +184,8 @@ private fun TabBar(
                     .width(itemWidth)
                     .fillMaxHeight()
                     .clip(RoundedCornerShape(7.dp))
-                    .background(LucernaColors.AccentSoft),
+                    // 选中态是实心黄色，不加透明度
+                    .background(LucernaColors.Accent),
             )
             Row(
                 modifier = Modifier.fillMaxSize(),
@@ -158,13 +200,13 @@ private fun TabBar(
                             .clickable { onSelect(tab) },
                         contentAlignment = Alignment.Center,
                     ) {
-                        // 文字颜色跟着滑块走：滑块经过时两边的标签一起过渡
+                        // 文字颜色跟着滑块走：进入黄色滑块时渐变成深色，离开后回到浅色
                         val distance = abs(progress - index).coerceIn(0f, 1f)
                         Text(
-                            text = tab.label,
+                            text = strings.tabLabel(tab),
                             fontSize = 12.sp,
                             fontWeight = if (tab == current) FontWeight.SemiBold else FontWeight.Normal,
-                            color = lerp(LucernaColors.TextSecondary, LucernaColors.Accent, 1f - distance),
+                            color = lerp(LucernaColors.TextSecondary, selectedInk, 1f - distance),
                         )
                     }
                 }
@@ -178,9 +220,12 @@ private fun ToastOverlay(
     state: LucernaState,
 ) {
     val message = state.toast
-    LaunchedEffect(message) {
+    val canUndo = state.canUndo
+    val restoreLabel = LocalStrings.current.restore
+    LaunchedEffect(message, canUndo) {
         if (message != null) {
-            delay(2.2.seconds)
+            // 移除提示留 4 秒，给用户点「还原」的机会
+            delay(if (canUndo) 4.seconds else 2.2.seconds)
             state.consumeToast()
         }
     }
@@ -194,18 +239,33 @@ private fun ToastOverlay(
             exit = fadeOut() + slideOutVertically { it / 2 },
             modifier = Modifier.padding(bottom = 22.dp),
         ) {
-            Box(
+            Row(
                 modifier = Modifier
                     .clip(RoundedCornerShape(20.dp))
-                    .background(Color(0xF21A1D27))
+                    .background(LucernaColors.ToastSurface)
                     .border(1.dp, LucernaColors.BorderStrong, RoundedCornerShape(20.dp))
-                    .padding(horizontal = 14.dp, vertical = 8.dp),
+                    .padding(start = 14.dp, end = if (canUndo) 8.dp else 14.dp, top = 8.dp, bottom = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
                     text = message.orEmpty(),
                     fontSize = 11.sp,
                     color = LucernaColors.TextPrimary,
                 )
+                if (canUndo) {
+                    Spacer(Modifier.width(10.dp))
+                    Box(
+                        modifier = Modifier
+                            .size(22.dp)
+                            .clip(RoundedCornerShape(7.dp))
+                            .background(LucernaColors.Accent.copy(alpha = 0.18f))
+                            .semantics { contentDescription = restoreLabel }
+                            .clickable { state.undoLastAction() },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        RefreshGlyph(Modifier.size(12.dp), color = LucernaColors.Accent)
+                    }
+                }
             }
         }
     }
@@ -216,8 +276,9 @@ private fun rememberMemoryMegabytes(): Long {
     var memory by remember { mutableStateOf(MemoryStats.usedMegabytes()) }
     LaunchedEffect(Unit) {
         while (true) {
-            memory = MemoryStats.usedMegabytes()
-            delay(2.seconds)
+            // ps / tasklist 是进程查询，放到 IO 线程，避免每 5 秒卡一下面板
+            memory = withContext(Dispatchers.IO) { MemoryStats.usedMegabytes() }
+            delay(5.seconds)
         }
     }
     return memory

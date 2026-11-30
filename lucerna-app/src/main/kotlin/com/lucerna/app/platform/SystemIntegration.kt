@@ -3,7 +3,11 @@ package com.lucerna.app.platform
 import com.lucerna.core.platform.DesktopOs
 import com.sun.jna.platform.win32.Advapi32Util
 import com.sun.jna.platform.win32.WinReg
+import java.awt.FileDialog
+import java.awt.Frame
+import java.awt.GraphicsEnvironment
 import java.io.File
+import java.io.FilenameFilter
 import java.nio.file.Files
 import java.nio.file.Path
 
@@ -44,20 +48,42 @@ object SystemIntegration {
         }
     }
 
+    /** 系统文件选择框：只允许 .json；取消 / 读取失败返回 null。 */
+    fun openJsonFile(title: String): String? {
+        if (GraphicsEnvironment.isHeadless()) return null
+        return runCatching {
+            val dialog = FileDialog(null as Frame?, title, FileDialog.LOAD)
+            // 有些平台不支持文件名过滤；真正的扩展名检查在选完文件后做。
+            runCatching {
+                dialog.filenameFilter = FilenameFilter { _, name -> name.endsWith(".json", ignoreCase = true) }
+            }
+            dialog.isVisible = true
+            val name = dialog.file ?: return null
+            if (!name.endsWith(".json", ignoreCase = true)) return null
+            val directory = dialog.directory ?: return null
+            File(directory, name).readText()
+        }.getOrNull()
+    }
+
+    /** 系统保存对话框；用户没写扩展名时自动补上 .json。 */
+    fun saveJsonFile(title: String, suggestedName: String, content: String): Boolean {
+        if (GraphicsEnvironment.isHeadless()) return false
+        return runCatching {
+            val dialog = FileDialog(null as Frame?, title, FileDialog.SAVE)
+            dialog.file = suggestedName
+            dialog.isVisible = true
+            val name = dialog.file ?: return false
+            val directory = dialog.directory ?: return false
+            val fileName = if (name.endsWith(".json", ignoreCase = true)) name else "$name.json"
+            File(directory, fileName).writeText(content)
+            true
+        }.getOrElse { false }
+    }
+
     fun setLaunchAtLogin(enabled: Boolean): Boolean = when (DesktopOs.current) {
         DesktopOs.MACOS -> setMacLoginItem(enabled)
         DesktopOs.WINDOWS -> setWindowsLoginItem(enabled)
         DesktopOs.LINUX -> setLinuxLoginItem(enabled)
-        DesktopOs.UNKNOWN -> false
-    }
-
-    fun triggerScreensaver(): Boolean = when (DesktopOs.current) {
-        DesktopOs.MACOS -> exec("/usr/bin/open", "-a", "ScreenSaverEngine")
-        DesktopOs.WINDOWS -> exec("rundll32.exe", "user32.dll,LockWorkStation")
-        DesktopOs.LINUX ->
-            exec("xdg-screensaver", "activate") ||
-                exec("gnome-screensaver-command", "-a") ||
-                exec("xscreensaver-command", "-activate")
         DesktopOs.UNKNOWN -> false
     }
 

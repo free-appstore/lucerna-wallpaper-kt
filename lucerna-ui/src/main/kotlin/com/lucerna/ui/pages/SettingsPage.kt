@@ -1,103 +1,156 @@
 package com.lucerna.ui.pages
 
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
+import androidx.compose.foundation.*
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.offset
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsHoveredAsState
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.lucerna.core.model.Appearance
 import com.lucerna.core.model.TrayIconStyle
 import com.lucerna.core.model.VideoPlaybackSpeed
-import com.lucerna.core.util.MemoryStats
-import com.lucerna.ui.components.GlassCard
-import com.lucerna.ui.components.GhostButton
-import com.lucerna.ui.components.ThinDivider
-import com.lucerna.ui.components.ToggleRow
+import com.lucerna.ui.components.*
+import com.lucerna.ui.i18n.LocalStrings
+import com.lucerna.ui.i18n.Strings
+import com.lucerna.ui.i18n.TranslationKeys
+import com.lucerna.ui.state.LanguageDraft
+import com.lucerna.ui.state.LanguageEntry
+import com.lucerna.ui.state.LanguagePage
 import com.lucerna.ui.state.LucernaState
 import com.lucerna.ui.theme.LucernaColors
 import com.lucerna.ui.theme.LucernaMetrics
 import kotlin.math.roundToInt
 
-private val TRAY_ICON_OPTIONS = listOf(TrayIconStyle.COLOR, TrayIconStyle.MONO)
+private val TRAY_ICON_OPTIONS = listOf(TrayIconStyle.MONO, TrayIconStyle.COLOR)
 
-/** 「设置」页：声音、禁用、登录启动、屏保与存储位置。 */
+/** 「设置」页：外观、语言、播放、登录启动与存储位置。 */
 @Composable
 fun SettingsPage(
     state: LucernaState,
 ) {
+    when (state.languagePage) {
+        LanguagePage.LIST -> LanguageListPage(state)
+        LanguagePage.EDITOR -> {
+            val draft = state.languageDraft
+            if (draft != null) LanguageEditorPage(state, draft) else LanguageListPage(state)
+        }
+
+        LanguagePage.NONE -> SettingsRoot(state)
+    }
+}
+
+@Composable
+private fun SettingsRoot(
+    state: LucernaState,
+) {
     val settings = state.settings
+    val strings = LocalStrings.current
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .verticalScroll(rememberScrollState())
-            .padding(bottom = 12.dp),
+            .verticalScroll(rememberScrollState()),
     ) {
-        SectionLabel("外观")
+        SectionLabel(strings.sectionAppearance)
         GlassCard(Modifier.fillMaxWidth()) {
             Text(
-                text = "菜单栏图标",
+                text = strings.menuBarIcon,
                 fontSize = 12.sp,
                 color = LucernaColors.TextPrimary,
             )
             Text(
-                text = "彩色是萤火虫本来的配色，单色会跟随系统菜单栏自动切换黑 / 白；左右滑动切换",
+                text = strings.menuBarIconHint,
                 fontSize = 10.sp,
                 color = LucernaColors.TextTertiary,
                 modifier = Modifier.padding(top = 2.dp),
             )
             Spacer(Modifier.height(10.dp))
-            IconStyleSlider(
+            SegmentedControl(
+                options = TRAY_ICON_OPTIONS,
                 selected = settings.trayIconStyle,
+                label = strings::trayStyleLabel,
                 onSelect = state::setTrayIconStyle,
+                fontSize = 11.sp,
+                modifier = Modifier.fillMaxWidth(),
+            )
+            ThinDivider(Modifier.padding(vertical = 10.dp))
+            Text(
+                text = strings.themeMode,
+                fontSize = 12.sp,
+                color = LucernaColors.TextPrimary,
+            )
+            Text(
+                text = strings.themeModeHint,
+                fontSize = 10.sp,
+                color = LucernaColors.TextTertiary,
+                modifier = Modifier.padding(top = 2.dp),
+            )
+            Spacer(Modifier.height(10.dp))
+            SegmentedControl(
+                options = Appearance.entries,
+                selected = settings.appearance,
+                label = strings::appearanceLabel,
+                onSelect = state::setAppearance,
+                fontSize = 11.sp,
                 modifier = Modifier.fillMaxWidth(),
             )
         }
 
-        Spacer(Modifier.height(12.dp))
-        SectionLabel("播放")
+        Spacer(Modifier.height(8.dp))
+        GlassCard(Modifier.fillMaxWidth(), padding = 4) {
+            LanguageSettingsRow(
+                title = strings.sectionLanguage,
+                current = state.activeLanguageName,
+                hint = strings.interfaceLanguageHint,
+                onClick = state::openLanguagePage,
+            )
+        }
+
+        Spacer(Modifier.height(8.dp))
+        SectionLabel(strings.sectionPlayback)
         GlassCard(Modifier.fillMaxWidth()) {
             ToggleRow(
-                title = "视频声音",
-                subtitle = "关闭后视频壁纸保持静音",
+                title = strings.videoSound,
+                subtitle = strings.videoSoundHint,
                 checked = settings.audioEnabled,
                 onCheckedChange = state::setAudioEnabled,
             )
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
-                    text = "音量",
+                    text = strings.volume,
                     fontSize = 10.5.sp,
                     color = LucernaColors.TextTertiary,
                 )
@@ -120,243 +173,127 @@ fun SettingsPage(
                 )
             }
             Spacer(Modifier.height(6.dp))
+            val currentSpeed = VideoPlaybackSpeed.fromSpeed(settings.videoSpeed)
+            val paused = currentSpeed == VideoPlaybackSpeed.PAUSED
+            val speedInk = if (paused) LucernaColors.Danger else LucernaColors.Accent
+            val speedTint = if (paused) {
+                LucernaColors.Danger.copy(alpha = 0.22f)
+            } else {
+                LucernaColors.AccentSoft
+            }
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
-                    text = "播放速度",
+                    text = strings.playbackSpeed,
                     fontSize = 10.5.sp,
                     color = LucernaColors.TextTertiary,
                 )
                 Spacer(Modifier.weight(1f))
                 Text(
-                    text = VideoPlaybackSpeed.fromSpeed(settings.videoSpeed).label,
+                    text = strings.speedLabel(VideoPlaybackSpeed.fromSpeed(settings.videoSpeed)),
                     fontSize = 10.sp,
-                    color = LucernaColors.Accent,
+                    color = speedInk,
                 )
             }
             Spacer(Modifier.height(4.dp))
-            VideoSpeedSlider(
+            SegmentedControl(
+                options = VideoPlaybackSpeed.entries,
                 selected = VideoPlaybackSpeed.fromSpeed(settings.videoSpeed),
+                label = strings::speedLabel,
                 onSelect = { state.setVideoPlaybackSpeed(it.speed) },
+                fontSize = 9.5.sp,
+                inactiveColor = LucernaColors.TextTertiary,
+                selectedInk = speedInk,
+                selectedTint = speedTint,
+                description = strings.videoSpeedDescription,
                 modifier = Modifier.fillMaxWidth(),
             )
             Text(
-                text = "仅调节桌面视频；锁屏使用系统壁纸",
+                text = strings.desktopVideoOnlyHint,
                 fontSize = 9.sp,
                 color = LucernaColors.TextTertiary,
                 modifier = Modifier.padding(top = 4.dp),
             )
-            ThinDivider(Modifier.padding(vertical = 4.dp))
-            ToggleRow(
-                title = "禁用壁纸",
-                subtitle = "暂停视频壁纸播放，省电或临时让出性能",
-                checked = settings.disabled,
-                onCheckedChange = state::setDisabled,
-            )
         }
 
-        Spacer(Modifier.height(12.dp))
-        SectionLabel("启动与屏保")
+        Spacer(Modifier.height(8.dp))
+        SectionLabel(strings.sectionStartup)
         GlassCard(Modifier.fillMaxWidth()) {
             ToggleRow(
-                title = "登录时启动",
-                subtitle = "开机后在状态栏静默运行，不显示 Dock 图标",
+                title = strings.launchAtLogin,
+                subtitle = strings.launchAtLoginHint,
                 checked = settings.launchAtLogin,
                 onCheckedChange = state::setLaunchAtLogin,
             )
             ThinDivider(Modifier.padding(vertical = 4.dp))
             ToggleRow(
-                title = "屏幕保护程序",
-                subtitle = "进入屏保时保留当前壁纸",
+                title = strings.screensaver,
+                subtitle = strings.screensaverHint,
                 checked = settings.screensaverWallpaper,
                 onCheckedChange = state::setScreensaverWallpaper,
             )
-            Row(
-                modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    text = "本机屏保设置为 1 分钟且无需密码",
-                    fontSize = 9.5.sp,
-                    color = LucernaColors.TextTertiary,
-                    modifier = Modifier.weight(1f),
-                )
-                GhostButton(
-                    text = "立即测试",
-                    onClick = state::testScreensaver,
-                )
-            }
         }
 
-        Spacer(Modifier.height(12.dp))
-        SectionLabel("多屏与空间")
-        GlassCard(Modifier.fillMaxWidth()) {
-            ToggleRow(
-                title = "在所有空间中显示",
-                subtitle = "需先在系统设置 → 墙纸中打开对应开关，之后切换壁纸会同步全部空间",
-                checked = settings.allSpacesShared,
-                onCheckedChange = state::setAllSpacesShared,
-            )
-            Row(
-                modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    text = "全屏 app 覆盖的屏幕也能立即更新，无需重启壁纸服务",
-                    fontSize = 9.5.sp,
-                    color = LucernaColors.TextTertiary,
-                    modifier = Modifier.weight(1f),
-                )
-                GhostButton(
-                    text = "打开系统墙纸设置",
-                    onClick = state::openWallpaperSettings,
-                )
-            }
-        }
-
-        Spacer(Modifier.height(12.dp))
-        SectionLabel("存储")
+        Spacer(Modifier.height(8.dp))
+        SectionLabel(strings.sectionStorage)
         GlassCard(Modifier.fillMaxWidth()) {
             StorageRow(
-                title = "图库文件",
+                title = strings.libraryFiles,
                 path = state.paths.mediaDir.toFile().absolutePath,
+                openLabel = strings.open,
                 onOpen = state::openMediaLibrary,
             )
             Spacer(Modifier.height(6.dp))
             StorageRow(
-                title = "色彩渲染",
+                title = strings.colorRenders,
                 path = state.paths.renderDir.toFile().absolutePath,
+                openLabel = strings.open,
                 onOpen = state::openRenders,
             )
         }
-
-        Spacer(Modifier.height(12.dp))
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(10.dp))
-                .background(Color(0x08FFFFFF))
-                .padding(horizontal = 12.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
-        ) {
-            Column {
-                Text(
-                    text = "Lucerna 1.0.0",
-                    fontSize = 10.5.sp,
-                    color = LucernaColors.TextSecondary,
-                )
-                Text(
-                    text = "灵萤 · 桌面壁纸",
-                    fontSize = 9.5.sp,
-                    color = LucernaColors.TextTertiary,
-                )
-            }
-            Text(
-                text = "内存 ${MemoryStats.usedMegabytes()} MB",
-                fontSize = 9.5.sp,
-                color = LucernaColors.TextTertiary,
-            )
-        }
     }
 }
 
 /**
- * 两段的水平滑动开关：点一下选中，或者左右拖拽切换。
+ * 水平分段开关：点一下选中，或者左右拖拽切换。
  *
- * 轨道上有一个跟着选项滑动的胶囊，两个选项文字压在胶囊上面。
+ * 轨道上有一个跟着选项滑动的胶囊，选中项是半透明黄底 + 1dp 黄边；文字压在胶囊上面。
  */
 @Composable
-private fun IconStyleSlider(
-    selected: TrayIconStyle,
-    onSelect: (TrayIconStyle) -> Unit,
+private fun <T> SegmentedControl(
+    options: List<T>,
+    selected: T,
+    label: (T) -> String,
+    onSelect: (T) -> Unit,
     modifier: Modifier = Modifier,
+    fontSize: TextUnit = 11.sp,
+    inactiveColor: Color = LucernaColors.TextSecondary,
+    selectedInk: Color = LucernaColors.Accent,
+    selectedTint: Color = LucernaColors.AccentSoft,
+    description: String? = null,
 ) {
-    val index = TRAY_ICON_OPTIONS.indexOf(selected).coerceAtLeast(0)
-    val density = LocalDensity.current
-
-    BoxWithConstraints(
-        modifier = modifier
-            .height(LucernaMetrics.SecondaryHeight)
-            .clip(RoundedCornerShape(LucernaMetrics.SecondaryRadius))
-            .background(Color(0x12FFFFFF))
-            .border(1.dp, LucernaColors.Border, RoundedCornerShape(LucernaMetrics.SecondaryRadius)),
-    ) {
-        val widthPx = with(density) { maxWidth.toPx() }
-        val segment = maxWidth / TRAY_ICON_OPTIONS.size
-        val thumbOffset by animateDpAsState(segment * index, label = "trayIconStyle")
-
-        fun pick(x: Float) {
-            val ratio = (x / widthPx).coerceIn(0f, 0.999f)
-            onSelect(TRAY_ICON_OPTIONS[(ratio * TRAY_ICON_OPTIONS.size).toInt()])
-        }
-
-        Box(
-            modifier = Modifier
-                .offset(x = thumbOffset)
-                .width(segment)
-                .fillMaxHeight()
-                .padding(2.dp)
-                .clip(RoundedCornerShape(6.dp))
-                .background(LucernaColors.AccentSoft),
-        )
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .pointerInput(widthPx) { detectTapGestures { pick(it.x) } }
-                .pointerInput(widthPx) {
-                    detectHorizontalDragGestures { change, _ ->
-                        pick(change.position.x)
-                        change.consume()
-                    }
-                },
-        ) {
-            Row(Modifier.fillMaxSize()) {
-                TRAY_ICON_OPTIONS.forEachIndexed { optionIndex, option ->
-                    Box(
-                        modifier = Modifier.weight(1f).fillMaxHeight(),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Text(
-                            text = option.label,
-                            fontSize = 11.sp,
-                            fontWeight = if (optionIndex == index) FontWeight.SemiBold else FontWeight.Normal,
-                            color = if (optionIndex == index) LucernaColors.TextPrimary else LucernaColors.TextTertiary,
-                        )
-                    }
-                }
-            }
-        }
-    }
-}
-
-/**
- * 视频壁纸播放速度：暂停 / x0.5 / x1 / x1.5 / x2 / x3。
- *
- * 选中段用一颗跟着滑动的胶囊高亮，点按或左右拖动都能切换。
- */
-@Composable
-private fun VideoSpeedSlider(
-    selected: VideoPlaybackSpeed,
-    onSelect: (VideoPlaybackSpeed) -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val options = VideoPlaybackSpeed.entries
     val index = options.indexOf(selected).coerceAtLeast(0)
     val density = LocalDensity.current
+    val shape = RoundedCornerShape(LucernaMetrics.SecondaryRadius)
+    val semanticsModifier = if (description == null) {
+        Modifier
+    } else {
+        Modifier.semantics { contentDescription = description }
+    }
+
     BoxWithConstraints(
         modifier = modifier
             .height(LucernaMetrics.SecondaryHeight)
-            .clip(RoundedCornerShape(LucernaMetrics.SecondaryRadius))
-            .background(Color(0x12FFFFFF))
-            .border(1.dp, LucernaColors.Border, RoundedCornerShape(LucernaMetrics.SecondaryRadius))
-            .semantics { contentDescription = "视频播放速度" },
+            .clip(shape)
+            .background(LucernaColors.SurfaceMuted)
+            .border(1.dp, LucernaColors.Border, shape)
+            .then(semanticsModifier),
     ) {
         val widthPx = with(density) { maxWidth.toPx() }
         val segment = maxWidth / options.size
         val thumbOffset by animateDpAsState(
             targetValue = segment * index,
-            animationSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing),
-            label = "videoSpeed",
+            animationSpec = tween(durationMillis = 200, easing = FastOutSlowInEasing),
+            label = "segmentedControl",
         )
 
         fun pick(x: Float) {
@@ -371,7 +308,8 @@ private fun VideoSpeedSlider(
                 .fillMaxHeight()
                 .padding(2.dp)
                 .clip(RoundedCornerShape(6.dp))
-                .background(LucernaColors.AccentSoft),
+                .background(selectedTint)
+                .border(1.dp, selectedInk, RoundedCornerShape(6.dp)),
         )
         Box(
             modifier = Modifier
@@ -391,10 +329,10 @@ private fun VideoSpeedSlider(
                         contentAlignment = Alignment.Center,
                     ) {
                         Text(
-                            text = option.label,
-                            fontSize = 9.5.sp,
+                            text = label(option),
+                            fontSize = fontSize,
                             fontWeight = if (optionIndex == index) FontWeight.SemiBold else FontWeight.Normal,
-                            color = if (optionIndex == index) LucernaColors.Accent else LucernaColors.TextTertiary,
+                            color = if (optionIndex == index) selectedInk else inactiveColor,
                         )
                     }
                 }
@@ -420,6 +358,7 @@ private fun SectionLabel(
 private fun StorageRow(
     title: String,
     path: String,
+    openLabel: String,
     onOpen: () -> Unit,
 ) {
     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -434,12 +373,467 @@ private fun StorageRow(
                 fontSize = 9.sp,
                 color = LucernaColors.TextTertiary,
                 maxLines = 1,
-                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                overflow = TextOverflow.Ellipsis,
             )
         }
         GhostButton(
-            text = "打开",
+            text = openLabel,
             onClick = onOpen,
         )
     }
+}
+
+/**
+ * 设置页里的语言入口：左侧标题 + 提示，右侧当前语言 + 箭头。
+ *
+ * 整行可点击；悬停 / 按下时背景、当前值和箭头都有反馈。
+ */
+@Composable
+private fun LanguageSettingsRow(
+    title: String,
+    current: String,
+    hint: String,
+    onClick: () -> Unit,
+) {
+    val interaction = remember { MutableInteractionSource() }
+    val hovered by interaction.collectIsHoveredAsState()
+    val pressed by interaction.collectIsPressedAsState()
+    val background by animateColorAsState(
+        targetValue = when {
+            pressed -> LucernaColors.AccentSoft
+            hovered -> LucernaColors.SurfaceMuted
+            else -> Color.Transparent
+        },
+        animationSpec = tween(durationMillis = 120),
+        label = "languageRowBackground",
+    )
+    val valueInk = if (hovered || pressed) LucernaColors.Accent else LucernaColors.TextSecondary
+    val arrowInk = if (hovered || pressed) LucernaColors.Accent else LucernaColors.TextTertiary
+
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(9.dp))
+            .background(background)
+            .clickable(
+                interactionSource = interaction,
+                indication = null,
+                onClick = onClick,
+            )
+            .semantics { contentDescription = title }
+            .padding(horizontal = 10.dp, vertical = 9.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(
+                text = title,
+                fontSize = 12.sp,
+                color = LucernaColors.TextPrimary,
+            )
+            Text(
+                text = hint,
+                fontSize = 9.5.sp,
+                color = LucernaColors.TextTertiary,
+                modifier = Modifier.padding(top = 3.dp),
+            )
+        }
+        Spacer(Modifier.width(8.dp))
+        Text(
+            text = current,
+            fontSize = 11.sp,
+            fontWeight = FontWeight.Medium,
+            color = valueInk,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.widthIn(max = 140.dp),
+        )
+        Spacer(Modifier.width(6.dp))
+        ChevronRightGlyph(
+            modifier = Modifier.size(14.dp),
+            color = arrowInk,
+        )
+    }
+}
+
+/** 语言子页面的标题行：返回按钮 + 标题，右侧可以放导入 / 导出。 */
+@Composable
+private fun LanguagePageHeader(
+    title: String,
+    onBack: () -> Unit,
+    actions: @Composable () -> Unit = {},
+) {
+    val strings = LocalStrings.current
+    Row(
+        modifier = Modifier.fillMaxWidth().height(30.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            modifier = Modifier
+                .size(26.dp)
+                .clip(RoundedCornerShape(8.dp))
+                .background(LucernaColors.SurfaceMuted)
+                .semantics { contentDescription = strings.back }
+                .clickable(onClick = onBack),
+            contentAlignment = Alignment.Center,
+        ) {
+            ChevronLeftGlyph(Modifier.size(12.dp), color = LucernaColors.TextSecondary)
+        }
+        Spacer(Modifier.width(8.dp))
+        Text(
+            text = title,
+            fontSize = 12.5.sp,
+            fontWeight = FontWeight.SemiBold,
+            color = LucernaColors.TextPrimary,
+        )
+        Spacer(Modifier.weight(1f))
+        actions()
+    }
+}
+
+/** 语言列表页：中文 / 英文固定前两条；自定义语言悬停时在行尾显示编辑 / 删除。 */
+@Composable
+private fun LanguageListPage(
+    state: LucernaState,
+) {
+    val strings = LocalStrings.current
+    val entries = state.languageEntries
+    Column(Modifier.fillMaxSize()) {
+        LanguagePageHeader(
+            title = strings.interfaceLanguage,
+            onBack = state::closeLanguagePage,
+        )
+        Spacer(Modifier.height(8.dp))
+        Column(
+            modifier = Modifier.weight(1f).verticalScroll(rememberScrollState()),
+        ) {
+            GlassCard(Modifier.fillMaxWidth(), padding = 4) {
+                entries.forEachIndexed { index, entry ->
+                    LanguageRow(
+                        entry = entry,
+                        onSelect = { state.selectLanguage(entry.id) },
+                        onEdit = if (entry.custom) ({ state.editLanguage(entry.id) }) else null,
+                        onDelete = if (entry.custom) ({ state.deleteLanguage(entry.id) }) else null,
+                    )
+                    if (index != entries.lastIndex) {
+                        ThinDivider(Modifier.padding(horizontal = 6.dp))
+                    }
+                }
+            }
+            Spacer(Modifier.height(8.dp))
+            AddLanguageRow(onClick = state::addLanguage)
+        }
+    }
+}
+
+@Composable
+private fun LanguageRow(
+    entry: LanguageEntry,
+    onSelect: () -> Unit,
+    onEdit: (() -> Unit)?,
+    onDelete: (() -> Unit)?,
+) {
+    val strings = LocalStrings.current
+    val interaction = remember { MutableInteractionSource() }
+    val hovered by interaction.collectIsHoveredAsState()
+    // 编辑 / 删除只在悬停时淡入；位置固定在行尾，鼠标划过时文字宽度不会跟着跳
+    val actionAlpha by animateFloatAsState(
+        targetValue = if (hovered) 1f else 0f,
+        animationSpec = tween(durationMillis = 120),
+        label = "languageRowActions",
+    )
+    val shape = RoundedCornerShape(8.dp)
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .background(if (entry.selected) LucernaColors.AccentSoft else Color.Transparent)
+            .border(
+                1.dp,
+                if (entry.selected) LucernaColors.Accent.copy(alpha = 0.5f) else Color.Transparent,
+                shape,
+            )
+            .hoverable(interaction)
+            .clickable(onClick = onSelect)
+            .padding(horizontal = 8.dp, vertical = 7.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        // 选中时只在左侧显示一个勾，和语言名称垂直居中
+        Box(Modifier.width(16.dp), contentAlignment = Alignment.Center) {
+            if (entry.selected) {
+                CheckGlyph(Modifier.size(11.dp), color = LucernaColors.Accent)
+            }
+        }
+        Spacer(Modifier.width(4.dp))
+        Column(Modifier.weight(1f)) {
+            Text(
+                text = entry.name,
+                fontSize = 11.5.sp,
+                fontWeight = if (entry.selected) FontWeight.SemiBold else FontWeight.Normal,
+                color = if (entry.selected) LucernaColors.Accent else LucernaColors.TextPrimary,
+            )
+            Text(
+                text = when {
+                    entry.custom -> strings.languageCustom
+                    entry.default -> "${strings.languageBuiltIn} · ${strings.languageDefault}"
+                    else -> strings.languageBuiltIn
+                },
+                fontSize = 9.sp,
+                color = LucernaColors.TextTertiary,
+                modifier = Modifier.padding(top = 1.dp),
+            )
+        }
+        if (onEdit != null || onDelete != null) {
+            Row(
+                modifier = Modifier.alpha(actionAlpha),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                if (onEdit != null) {
+                    LanguageIconButton(
+                        description = strings.editLanguage,
+                        onTap = onEdit,
+                    ) {
+                        EditGlyph(Modifier.size(13.dp), color = LucernaColors.TextSecondary)
+                    }
+                }
+                if (onDelete != null) {
+                    LanguageIconButton(
+                        description = strings.deleteLanguage,
+                        onTap = onDelete,
+                    ) {
+                        CloseGlyph(Modifier.size(12.dp), color = LucernaColors.Danger)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun LanguageIconButton(
+    description: String,
+    onTap: () -> Unit,
+    glyph: @Composable () -> Unit,
+) {
+    Box(
+        modifier = Modifier
+            .size(26.dp)
+            .clip(RoundedCornerShape(7.dp))
+            .semantics { contentDescription = description }
+            .clickable(onClick = onTap),
+        contentAlignment = Alignment.Center,
+    ) {
+        glyph()
+    }
+}
+
+@Composable
+private fun AddLanguageRow(
+    onClick: () -> Unit,
+) {
+    val strings = LocalStrings.current
+    val interaction = remember { MutableInteractionSource() }
+    val hovered by interaction.collectIsHoveredAsState()
+    val pressed by interaction.collectIsPressedAsState()
+    val plusInk by animateColorAsState(
+        targetValue = if (hovered || pressed) LucernaColors.Accent else LucernaColors.TextTertiary,
+        animationSpec = tween(durationMillis = 120),
+        label = "addLanguagePlus",
+    )
+    val shape = RoundedCornerShape(9.dp)
+    // 只保留一个居中的 + 号；无障碍描述仍然保留，方便键盘 / 读屏和测试定位
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(34.dp)
+            .clip(shape)
+            .background(LucernaColors.SurfaceMuted)
+            .border(1.dp, LucernaColors.Border, shape)
+            .semantics { contentDescription = strings.addLanguage }
+            .clickable(
+                interactionSource = interaction,
+                indication = null,
+                onClick = onClick,
+            ),
+        contentAlignment = Alignment.Center,
+    ) {
+        PlusGlyph(Modifier.size(13.dp), color = plusInk)
+    }
+}
+
+/** 自定义语言编辑页：名称 + 所有 key 的 value 列表 + 底部应用 / 完成 / 重置。 */
+@Composable
+private fun LanguageEditorPage(
+    state: LucernaState,
+    draft: LanguageDraft,
+) {
+    val strings = LocalStrings.current
+    Column(Modifier.fillMaxSize()) {
+        LanguagePageHeader(
+            title = if (draft.isNew) strings.addLanguage else strings.languageEditTitle,
+            onBack = state::closeLanguageEditor,
+        ) {
+            GhostButton(
+                text = strings.importJson,
+                height = 26.dp,
+                onClick = state::importLanguageFile,
+            )
+            Spacer(Modifier.width(6.dp))
+            GhostButton(
+                text = strings.exportJson,
+                height = 26.dp,
+                onClick = state::exportLanguageFile,
+            )
+        }
+        Spacer(Modifier.height(8.dp))
+        GlassCard(Modifier.fillMaxWidth()) {
+            Text(
+                text = strings.languageName,
+                fontSize = 10.5.sp,
+                color = LucernaColors.TextTertiary,
+            )
+            Spacer(Modifier.height(4.dp))
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(7.dp))
+                    .background(LucernaColors.SurfaceMuted)
+                    .border(1.dp, LucernaColors.Border, RoundedCornerShape(7.dp))
+                    .padding(horizontal = 8.dp, vertical = 6.dp),
+                contentAlignment = Alignment.CenterStart,
+            ) {
+                if (draft.name.isEmpty()) {
+                    Text(
+                        text = strings.languageDefaultName,
+                        fontSize = 12.sp,
+                        color = LucernaColors.TextTertiary,
+                    )
+                }
+                BasicTextField(
+                    value = draft.name,
+                    onValueChange = state::updateLanguageDraftName,
+                    singleLine = true,
+                    textStyle = TextStyle(fontSize = 12.sp, color = LucernaColors.TextPrimary),
+                    cursorBrush = SolidColor(LucernaColors.Accent),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .semantics { contentDescription = strings.languageName },
+                )
+            }
+            Text(
+                text = strings.languageNameHint,
+                fontSize = 9.sp,
+                color = LucernaColors.TextTertiary,
+                modifier = Modifier.padding(top = 3.dp),
+            )
+        }
+        Spacer(Modifier.height(8.dp))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                text = strings.languageTranslations,
+                fontSize = 11.sp,
+                fontWeight = FontWeight.Medium,
+                color = LucernaColors.TextSecondary,
+            )
+            Spacer(Modifier.weight(1f))
+            Text(
+                text = "${TranslationKeys.ALL.size}",
+                fontSize = 9.sp,
+                color = LucernaColors.TextTertiary,
+            )
+        }
+        Text(
+            text = strings.languageTranslationHint,
+            fontSize = 9.sp,
+            color = LucernaColors.TextTertiary,
+            modifier = Modifier.padding(top = 2.dp),
+        )
+        Spacer(Modifier.height(4.dp))
+        LazyColumn(
+            modifier = Modifier.weight(1f).fillMaxWidth(),
+        ) {
+            items(items = TranslationKeys.ALL, key = { it }) { key ->
+                TranslationRow(
+                    key = key,
+                    placeholders = Strings.placeholdersFor(key),
+                    value = draft.values[key].orEmpty(),
+                    onValueChange = { state.updateLanguageDraftValue(key, it) },
+                )
+            }
+        }
+        Spacer(Modifier.height(6.dp))
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            GhostButton(
+                text = strings.reset,
+                height = 32.dp,
+                onClick = state::resetLanguageDraft,
+            )
+            Spacer(Modifier.weight(1f))
+            GhostButton(
+                text = strings.apply,
+                height = 32.dp,
+                onClick = state::applyLanguageDraft,
+            )
+            Spacer(Modifier.width(6.dp))
+            PrimaryButton(
+                text = strings.done,
+                height = 32.dp,
+                horizontalPadding = 12.dp,
+                onClick = state::finishLanguageDraft,
+            )
+        }
+    }
+}
+
+@Composable
+private fun TranslationRow(
+    key: String,
+    placeholders: List<String>,
+    value: String,
+    onValueChange: (String) -> Unit,
+) {
+    Column(Modifier.fillMaxWidth().padding(vertical = 5.dp)) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = key,
+                fontSize = 9.sp,
+                fontFamily = FontFamily.Monospace,
+                color = LucernaColors.TextTertiary,
+            )
+            if (placeholders.isNotEmpty()) {
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    text = placeholders.joinToString(", "),
+                    fontSize = 8.5.sp,
+                    fontFamily = FontFamily.Monospace,
+                    color = LucernaColors.Accent.copy(alpha = 0.8f),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    textAlign = TextAlign.End,
+                    modifier = Modifier.weight(1f),
+                )
+            }
+        }
+        Spacer(Modifier.height(2.dp))
+        BasicTextField(
+            value = value,
+            onValueChange = onValueChange,
+            singleLine = true,
+            textStyle = TextStyle(fontSize = 11.sp, color = LucernaColors.TextPrimary),
+            cursorBrush = SolidColor(LucernaColors.Accent),
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(7.dp))
+                .background(LucernaColors.SurfaceMuted)
+                .border(1.dp, LucernaColors.Border, RoundedCornerShape(7.dp))
+                .semantics { contentDescription = key }
+                .padding(horizontal = 8.dp, vertical = 6.dp),
+        )
+    }
+    ThinDivider()
 }

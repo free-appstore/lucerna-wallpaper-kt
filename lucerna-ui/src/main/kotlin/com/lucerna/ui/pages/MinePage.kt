@@ -1,56 +1,50 @@
-@file:OptIn(ExperimentalFoundationApi::class)
+@file:OptIn(ExperimentalComposeUiApi::class)
 
 package com.lucerna.ui.pages
 
-import androidx.compose.foundation.ContextMenuArea
-import androidx.compose.foundation.ContextMenuItem
-import androidx.compose.foundation.ContextMenuState
-import androidx.compose.foundation.ExperimentalFoundationApi
-import androidx.compose.foundation.Image
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.aspectRatio
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.*
+import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.remember
+import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toComposeImageBitmap
+import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.input.pointer.onPointerEvent
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
+import coil3.compose.LocalPlatformContext
+import coil3.request.ImageRequest
+import com.lucerna.core.files.FileBrowser
 import com.lucerna.core.model.ColorFill
 import com.lucerna.core.model.WallpaperItem
 import com.lucerna.core.model.WallpaperType
 import com.lucerna.core.render.ColorRenderer
+import com.lucerna.ui.components.CloseGlyph
 import com.lucerna.ui.components.EmptyHint
 import com.lucerna.ui.components.PillButton
 import com.lucerna.ui.components.PlayGlyph
+import com.lucerna.ui.i18n.LocalStrings
 import com.lucerna.ui.state.LucernaState
 import com.lucerna.ui.state.MineFilter
 import com.lucerna.ui.theme.LucernaColors
 import com.lucerna.ui.theme.LucernaMetrics
 import java.io.File
+import java.util.*
 
 /** 「我的」页：顶部二级分类切换，下方是所选类型的图库。 */
 @Composable
@@ -60,12 +54,13 @@ fun MinePage(
     val images = state.items.filter { it.type == WallpaperType.IMAGE }
     val videos = state.items.filter { it.type == WallpaperType.VIDEO }
     val colors = state.savedColors
+    val strings = LocalStrings.current
 
     if (images.isEmpty() && videos.isEmpty() && colors.isEmpty()) {
         Column(Modifier.fillMaxSize()) {
             EmptyHint(
-                title = "图库还是空的",
-                detail = "到「导入」页挑几张图片或视频",
+                title = strings.emptyLibraryTitle,
+                detail = strings.emptyLibraryDetail,
             )
         }
         return
@@ -84,8 +79,8 @@ fun MinePage(
         when (state.mineFilter) {
             MineFilter.IMAGE -> if (images.isEmpty()) {
                 EmptyHint(
-                    title = "还没有图片",
-                    detail = "到「导入」页挑几张图片",
+                    title = strings.noImagesTitle,
+                    detail = strings.noImagesDetail,
                 )
             } else {
                 TwoColumnGrid(images) { item ->
@@ -96,14 +91,15 @@ fun MinePage(
                         onPreview = { state.openPreview(item) },
                         onReveal = { state.openItemLocation(item) },
                         onRemove = { state.removeItem(item) },
+                        onHoverChange = { hovering -> state.hoverItem(if (hovering) item else null) },
                     )
                 }
             }
 
             MineFilter.VIDEO -> if (videos.isEmpty()) {
                 EmptyHint(
-                    title = "还没有视频",
-                    detail = "到「导入」页导入视频",
+                    title = strings.noVideosTitle,
+                    detail = strings.noVideosDetail,
                 )
             } else {
                 TwoColumnGrid(videos) { item ->
@@ -114,14 +110,15 @@ fun MinePage(
                         onPreview = { state.openPreview(item) },
                         onReveal = { state.openItemLocation(item) },
                         onRemove = { state.removeItem(item) },
+                        onHoverChange = { hovering -> state.hoverItem(if (hovering) item else null) },
                     )
                 }
             }
 
             MineFilter.COLOR -> if (colors.isEmpty()) {
                 EmptyHint(
-                    title = "还没有色彩壁纸",
-                    detail = "在「色彩」页保存后出现在这里",
+                    title = strings.noColorsTitle,
+                    detail = strings.noColorsDetail,
                 )
             } else {
                 TwoColumnGrid(colors) { fill ->
@@ -149,12 +146,13 @@ private fun MineFilterBar(
     onSelect: (MineFilter) -> Unit,
 ) {
     Row(
-        modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp),
+        modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
         horizontalArrangement = Arrangement.spacedBy(LucernaMetrics.SecondaryGap),
     ) {
+        val strings = LocalStrings.current
         MineFilter.entries.forEach { filter ->
             PillButton(
-                text = filter.label,
+                text = strings.mineFilterLabel(filter),
                 count = counts[filter] ?: 0,
                 selected = filter == current,
                 onClick = { onSelect(filter) },
@@ -171,13 +169,12 @@ private fun <T> TwoColumnGrid(
 ) {
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
-        contentPadding = PaddingValues(bottom = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         items(items.chunked(2)) { rowItems ->
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 rowItems.forEach { item ->
                     Box(Modifier.weight(1f)) {
@@ -200,78 +197,164 @@ private fun WallpaperCard(
     onPreview: () -> Unit,
     onReveal: () -> Unit,
     onRemove: () -> Unit,
+    onHoverChange: (Boolean) -> Unit,
 ) {
     val menuState = remember { ContextMenuState() }
+    val strings = LocalStrings.current
+    var hovering by remember { mutableStateOf(false) }
     ContextMenuArea(
         items = {
             listOf(
-                ContextMenuItem("预览") { onPreview() },
-                ContextMenuItem("设为壁纸") { onApply() },
-                ContextMenuItem("打开文件位置") { onReveal() },
-                ContextMenuItem("从图库移除") { onRemove() },
+                ContextMenuItem(strings.preview) { onPreview() },
+                ContextMenuItem(strings.setAsWallpaper) { onApply() },
+                ContextMenuItem(strings.openFileLocation) { onReveal() },
+                ContextMenuItem(strings.removeFromLibrary) { onRemove() },
             )
         },
         state = menuState,
     ) {
-        CardShell(
-            selected = selected,
-            onClick = onApply,
+        HoverTrackingBox(
+            onHoverChange = { hoveringNow ->
+                hovering = hoveringNow
+                onHoverChange(hoveringNow)
+            },
         ) {
-            if (item.type == WallpaperType.IMAGE) {
-                AsyncImage(
-                    // 直接给 File：路径里有空格 / 特殊字符时也按本地文件读取
-                    model = File(item.thumbnail ?: item.path),
-                    contentDescription = item.name,
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier.fillMaxSize(),
-                )
-            } else {
-                VideoPlaceholder(item)
-            }
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(
-                        Brush.verticalGradient(
-                            0.45f to Color.Transparent,
-                            1f to Color(0xE6000000),
-                        ),
-                    ),
-            )
-            Column(
-                modifier = Modifier.align(Alignment.BottomStart).padding(9.dp),
+            CardShell(
+                selected = selected,
+                onClick = onApply,
             ) {
-                Text(
-                    text = item.name,
-                    fontSize = 10.5.sp,
-                    color = LucernaColors.TextPrimary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                Text(
-                    text = item.subtitle(),
-                    fontSize = 8.5.sp,
-                    color = LucernaColors.TextTertiary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-            if (item.type == WallpaperType.VIDEO) {
+                val thumbnailFile = item.thumbnail?.let(::File)?.takeIf { it.isFile }
+                val imageFile = thumbnailFile ?: if (item.type == WallpaperType.IMAGE) File(item.path) else null
+                if (imageFile != null) {
+                    val context = LocalPlatformContext.current
+                    val request = remember(imageFile.path, item.thumbnailFrameMs, imageFile.lastModified()) {
+                        ImageRequest.Builder(context)
+                            .data(imageFile)
+                            // 缩略图重新生成时文件路径可能不变，用帧时间和 mtime 让 Coil 不使用旧缓存
+                            .memoryCacheKey("${imageFile.path}#${item.thumbnailFrameMs ?: imageFile.lastModified()}")
+                            .build()
+                    }
+                    AsyncImage(
+                        model = request,
+                        contentDescription = item.name,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                } else {
+                    VideoPlaceholder(item)
+                }
                 Box(
                     modifier = Modifier
-                        .align(Alignment.TopEnd)
-                        .padding(7.dp)
-                        .size(20.dp)
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(Color(0x99000000)),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    PlayGlyph(Modifier.size(8.dp))
+                        .fillMaxSize()
+                        .background(
+                            Brush.verticalGradient(
+                                0.45f to Color.Transparent,
+                                1f to Color(0xE6000000),
+                            ),
+                        ),
+                )
+                // 底部一行：格式贴左，尺寸 · 大小贴右
+                val meta = remember(item.path, item.width, item.height) { fileMeta(item) }
+                val format = remember(item.path) { formatLabel(item.path) }
+                CardFooter(
+                    left = format,
+                    right = meta,
+                    modifier = Modifier.align(Alignment.BottomStart),
+                )
+                if (hovering) {
+                    RemoveButton(
+                        description = strings.removeFromLibrary,
+                        onClick = onRemove,
+                        modifier = Modifier.align(Alignment.TopEnd).padding(7.dp),
+                    )
+                } else if (item.type == WallpaperType.VIDEO) {
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.TopEnd)
+                            .padding(7.dp)
+                            .size(20.dp)
+                            .clip(CircleShape)
+                            .background(Color(0x99000000)),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        PlayGlyph(Modifier.size(8.dp), color = LucernaColors.TextOnScrim)
+                    }
                 }
             }
         }
     }
 }
+
+/** 卡片底部的一行信息；左侧自动省略，右侧保持完整。 */
+@Composable
+private fun CardFooter(
+    left: String,
+    right: String,
+    modifier: Modifier = Modifier,
+) {
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(horizontal = 9.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = left,
+            fontSize = 8.5.sp,
+            color = LucernaColors.TextOnScrim.copy(alpha = 0.72f),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f),
+        )
+        if (right.isNotEmpty()) {
+            Spacer(Modifier.size(8.dp))
+            Text(
+                text = right,
+                fontSize = 8.5.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = LucernaColors.TextOnScrim,
+                maxLines = 1,
+            )
+        }
+    }
+}
+
+/** 悬停时右上角的移除按钮。 */
+@Composable
+private fun RemoveButton(
+    description: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Box(
+        modifier = modifier
+            .size(20.dp)
+            .clip(CircleShape)
+            .background(Color(0x59000000))
+            .semantics { contentDescription = description }
+            .clickable(onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        CloseGlyph(Modifier.size(8.dp), color = Color.White)
+    }
+}
+
+/** 文件后缀的大写格式；JPG 统一显示成 JPEG。 */
+private fun formatLabel(path: String): String {
+    val extension = File(path).extension.uppercase(Locale.US)
+    return if (extension == "JPG") "JPEG" else extension
+}
+
+/** 图片 / 视频卡片底部的元信息：宽×高 · 文件大小。 */
+private fun fileMeta(item: WallpaperItem): String = buildList {
+    val width = item.width
+    val height = item.height
+    if (width != null && height != null && width > 0 && height > 0) {
+        add("${width}×$height")
+    }
+    val bytes = runCatching { File(item.path).length() }.getOrDefault(0L)
+    if (bytes > 0L) add(FileBrowser.humanSize(bytes))
+}.joinToString(" · ")
 
 /** 视频没有缩略图时用的一张小插画。 */
 @Composable
@@ -283,7 +366,11 @@ private fun VideoPlaceholder(
             .fillMaxSize()
             .background(
                 Brush.linearGradient(
-                    listOf(Color(0xFF2A2233), Color(0xFF121620), Color(0xFF0B0D13)),
+                    listOf(
+                        LucernaColors.PlaceholderTop,
+                        LucernaColors.PlaceholderMid,
+                        LucernaColors.PlaceholderBottom,
+                    ),
                 ),
             ),
         contentAlignment = Alignment.Center,
@@ -315,44 +402,74 @@ private fun ColorCard(
         ColorRenderer.render(fill, 360, 240).toComposeImageBitmap()
     }
     val menuState = remember { ContextMenuState() }
+    val strings = LocalStrings.current
+    var hovering by remember { mutableStateOf(false) }
     ContextMenuArea(
         items = {
             listOf(
-                ContextMenuItem("设为壁纸") { state.applyColor(fill) },
-                ContextMenuItem("编辑") { state.editColor(fill) },
-                ContextMenuItem("从色彩中移除") { state.removeSavedColor(fill) },
+                ContextMenuItem(strings.preview) { state.previewColor(fill) },
+                ContextMenuItem(strings.setAsWallpaper) { state.applyColor(fill) },
+                ContextMenuItem(strings.edit) { state.editColor(fill) },
+                ContextMenuItem(strings.removeFromColors) { state.removeSavedColor(fill) },
             )
         },
         state = menuState,
     ) {
-        CardShell(
-            selected = selected,
-            onClick = { state.applyColor(fill) },
+        HoverTrackingBox(
+            onHoverChange = { hoveringNow ->
+                hovering = hoveringNow
+                state.hoverColor(if (hoveringNow) fill else null)
+            },
         ) {
-            Image(
-                bitmap = bitmap,
-                contentDescription = "色彩壁纸",
-                contentScale = ContentScale.Crop,
-                modifier = Modifier.fillMaxSize(),
-            )
-            Box(
-                modifier = Modifier.fillMaxSize().background(
-                    Brush.verticalGradient(0.4f to Color.Transparent, 1f to Color(0xD9000000)),
-                ),
-            )
-            Column(Modifier.align(Alignment.BottomStart).padding(9.dp)) {
-                Text(
-                    text = "色彩壁纸",
-                    fontSize = 10.5.sp,
-                    color = LucernaColors.TextPrimary,
+            CardShell(
+                selected = selected,
+                onClick = { state.applyColor(fill) },
+            ) {
+                Image(
+                    bitmap = bitmap,
+                    contentDescription = strings.colorWallpaper,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize(),
                 )
-                Text(
-                    text = fill.summary(),
-                    fontSize = 8.5.sp,
-                    color = LucernaColors.TextTertiary,
+                Box(
+                    modifier = Modifier.fillMaxSize().background(
+                        Brush.verticalGradient(0.4f to Color.Transparent, 1f to Color(0xD9000000)),
+                    ),
                 )
+                // 底部一行：类别在左，颜色数量 / 角度 / 阶数贴右
+                CardFooter(
+                    left = strings.colorKindLabel(fill.kind),
+                    right = strings.colorCardMeta(fill),
+                    modifier = Modifier.align(Alignment.BottomStart),
+                )
+                if (hovering) {
+                    RemoveButton(
+                        description = strings.removeFromColors,
+                        onClick = { state.removeSavedColor(fill) },
+                        modifier = Modifier.align(Alignment.TopEnd).padding(7.dp),
+                    )
+                }
             }
         }
+    }
+}
+
+/**
+ * 记录鼠标是否停在卡片上：空格预览优先用悬停的卡片。
+ *
+ * 只包一层 Box，不改变卡片尺寸与布局。
+ */
+@Composable
+private fun HoverTrackingBox(
+    onHoverChange: (Boolean) -> Unit,
+    content: @Composable () -> Unit,
+) {
+    Box(
+        modifier = Modifier
+            .onPointerEvent(PointerEventType.Enter) { onHoverChange(true) }
+            .onPointerEvent(PointerEventType.Exit) { onHoverChange(false) },
+    ) {
+        content()
     }
 }
 
@@ -379,9 +496,9 @@ private fun CardShell(
         content()
         if (selected) {
             Text(
-                text = "使用中",
+                text = LocalStrings.current.inUse,
                 fontSize = 8.sp,
-                color = Color(0xFF1A1408),
+                color = LucernaColors.OnAccent,
                 fontWeight = FontWeight.SemiBold,
                 modifier = Modifier
                     .align(Alignment.TopStart)

@@ -52,15 +52,29 @@ internal object MacNative {
 
     private fun nsUrl(path: String): Pointer = send(cls("NSURL"), "fileURLWithPath:", nsString(path))
 
-    /** 把图片设到所有屏幕。 */
+    /**
+     * 把图片设到所有屏幕。
+     *
+     * 已经是这张图的屏幕直接跳过：重复设置同一张系统壁纸也会让 macOS 重新加载壁纸
+     * （桌面黑一下）。启动恢复壁纸时这一步通常全都被跳过，屏幕上的画面一点都不会变。
+     */
     fun applyDesktopImage(path: String): Boolean {
         val count = screenCount()
         if (count <= 0) return false
+        val target = canonicalPath(path)
+        var changed = 0
         for (index in 0 until count) {
+            val current = desktopImagePath(index)
+            if (current != null && canonicalPath(current) == target) continue
             if (!applyDesktopImageToScreen(index, path)) return false
+            changed++
         }
+        if (changed > 0) println("[Lucerna] system wallpaper set on $changed/$count screen(s)")
         return true
     }
+
+    private fun canonicalPath(path: String): String =
+        runCatching { java.io.File(path).canonicalPath }.getOrElse { path }
 
     private fun sendScreen(
         workspace: Pointer,
@@ -145,13 +159,38 @@ internal object MacNative {
      * 层级在系统壁纸之上、桌面图标之下；不接收鼠标事件（点击穿透给系统）；
      * 出现在所有 Space 里、切桌面不动、不进窗口切换器；无阴影、不抢焦点、失去激活也不隐藏。
      *
+     * [alpha] 是窗口透明度。首帧还没画出来时先传 0：窗口在屏幕上完全不可见，
+     * 等壁纸画好后再用 [setDesktopLayerAlpha] 抬到 [DESKTOP_LAYER_ALPHA]，
+     * 否则启动时会先闪一下窗口底色（壁纸平均色）。
+     *
      * AppKit 只允许在主线程（"AppKit Thread"）上改窗口，所以这里会把工作丢到那个线程再等结果。
      * 返回 NSWindow 指针，失败返回 null（调用方会退回系统壁纸）。
      */
-    fun tuneAsDesktopLayer(window: Window, level: Int = desktopLayerLevel()): Long? {
-        val pointer = runOnAppKitThread { applyDesktopLayerAttributes(window, level) }
+    fun tuneAsDesktopLayer(
+        window: Window,
+        level: Int = desktopLayerLevel(),
+        alpha: Double = DESKTOP_LAYER_ALPHA,
+    ): Long? {
+        val pointer = runOnAppKitThread { applyDesktopLayerAttributes(window, level, alpha) }
         if (pointer == null) println("[Lucerna] tune: window attributes not applied")
         return pointer
+    }
+
+    /**
+     * 壁纸层窗口在屏幕上的最终透明度。
+     *
+     * 不用 1.0：非 opaque + 轻微 alpha 会强制 WindowServer 走完整合成，
+     * 否则 Studio Display / 内置屏会把桌面层提升成 direct scanout，Mission Control 过渡停在静态帧。
+     */
+    const val DESKTOP_LAYER_ALPHA = 0.999
+
+    /** 壁纸层首帧已经画好：把窗口从透明抬到正常透明度（必须在 AppKit 线程上改）。 */
+    fun setDesktopLayerAlpha(window: Window, alpha: Double = DESKTOP_LAYER_ALPHA) {
+        runOnAppKitThread {
+            nsWindowPointer(window)?.also { nsWindow ->
+                sendVoid(nsWindow, "setAlphaValue:", alpha)
+            }
+        }
     }
 
     /**
@@ -190,6 +229,12 @@ internal object MacNative {
                 msgSend.invokeVoid(
                     arrayOf(image, sel("setTemplate:"), if (template) 1.toByte() else 0.toByte()),
                 )
+                // 改 template 只改变之后的绘制方式，状态栏视图不会自己重画：
+                // 启动时先按原色画出来的那一帧会一直留在菜单栏上。先标脏，再立刻重绘一次，
+                // 否则应用没被激活时状态栏窗口可能一直等不到显示周期，
+                // 系统图标是黑色、应用的却还是白色。
+                sendVoid(view, "setNeedsDisplay:", 1.toByte())
+                sendVoid(view, "display")
                 applied = true
             }
         }
@@ -269,22 +314,31 @@ internal object MacNative {
     }.getOrElse { false }
 
     /** 真正改 NSWindow 的属性；只能在 AppKit 主线程上调用。 */
-    private fun applyDesktopLayerAttributes(window: Window, level: Int): Long? = runCatching {
+    private fun applyDesktopLayerAttributes(window: Window, level: Int, alpha: Double): Long? = runCatching {
         val nsWindow = nsWindowPointer(window) ?: run {
             println("[Lucerna] tune: cannot find NSWindow for ${window.bounds}")
             return null
         }
         sendVoid(nsWindow, "setLevel:", level.toLong())
-        // canJoinAllSpaces(1) | stationary(16) | ignoresCycle(64)
-        // fullScreenAuxiliary(256)：让桌面层也进入全屏 Space 的过渡快照。
-        // 否则从全屏 app 打开调度中心 / 切回桌面时，动画用的是不含壁纸层的系统快照，
-        // 动画结束才看到视频壁纸。窗口层级仍远低于全屏 app，不会盖住全屏窗口。
+        // canJoinAllSpaces(1) | stationary(16) | ignoresCycle(64) | fullScreenAuxiliary(256)
+        // 用 stationary 保持「桌面背景」身份：Mission Control / 桌面缩放时不会被当成
+        // 一个普通窗口参与缩放（managed 会多出一个全屏视频窗口）。
+        // fullScreenAuxiliary 仍让它进入全屏 Space 的过渡快照。
         sendVoid(nsWindow, "setCollectionBehavior:", 1L or 16L or 64L or 256L)
         sendVoid(nsWindow, "setIgnoresMouseEvents:", 1L)
         sendVoid(nsWindow, "setHasShadow:", 0L)
         sendVoid(nsWindow, "setHidesOnDeactivate:", 0L)
         sendVoid(nsWindow, "setMovable:", 0L)
-        sendVoid(nsWindow, "setOpaque:", 1L)
+        // 关掉 AppKit 自带的开窗动画（NSWindowAnimationBehaviorNone = 2）。
+        // 视频 ↔ 图片 / 色彩切换会重建壁纸窗口，默认动画看起来就是壁纸缩放一下。
+        sendVoid(nsWindow, "setAnimationBehavior:", 2L)
+        // 不透明全屏窗口在 Studio Display / 内置屏上会被 WindowServer 提升为
+        // hardware overlay / direct scanout，Mission Control 的过渡快照会停在静态帧；
+        // 三星高刷屏和 Sidecar 走完整合成，所以只有它们能动。
+        // 非 opaque + 轻微 alpha 强制所有显示器都走完整合成，视觉上看不出透明度变化。
+        // 首帧出来之前调用方会传 0，画好后再抬到 DESKTOP_LAYER_ALPHA。
+        sendVoid(nsWindow, "setOpaque:", 0.toByte())
+        sendVoid(nsWindow, "setAlphaValue:", alpha)
         // 只往下压，不往前提：壁纸层永远待在同层级的最下面，绝不挡住别人
         sendVoid(nsWindow, "orderBack:")
         Pointer.nativeValue(nsWindow)
@@ -294,7 +348,7 @@ internal object MacNative {
     private fun isAppKitMainThread(): Boolean = runCatching {
         val thread = send(cls("NSThread"), "currentThread")
         Pointer.nativeValue(thread) != 0L &&
-            msgSend.invokeInt(arrayOf<Any?>(thread, sel("isMainThread"))) != 0
+                msgSend.invokeInt(arrayOf<Any?>(thread, sel("isMainThread"))) != 0
     }.getOrElse { Thread.currentThread().name.startsWith("AppKit") }
 
     /**

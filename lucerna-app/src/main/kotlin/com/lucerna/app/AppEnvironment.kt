@@ -5,6 +5,7 @@ import com.lucerna.core.media.Importer
 import com.lucerna.core.paths.AppPaths
 import com.lucerna.core.platform.WallpaperBackend
 import com.lucerna.db.LucernaDb
+import com.lucerna.media.MediaMpVideoThumbnailer
 import com.lucerna.ui.state.LucernaState
 import com.lucerna.ui.state.PreviewRequest
 
@@ -19,6 +20,8 @@ class AppEnvironment {
     val backend: WallpaperBackend = PlatformWallpapers.create()
     /** 桌面端导入后预先生成视频封面：之后「设为壁纸」不用再等抽帧。 */
     val importer = Importer(paths, libraryStore, prewarmVideoPosters = true)
+    /** 视频列表缩略图：跳过大面积黑帧，选中的时间点写进数据库。 */
+    val videoThumbnailer = MediaMpVideoThumbnailer(paths)
 
     var tray: TrayController? = null
     var quitAction: (() -> Unit)? = null
@@ -43,6 +46,7 @@ class AppEnvironment {
             libraryStore = libraryStore,
             actions = controller,
             importer = importer,
+            videoThumbnailer = videoThumbnailer,
             onPreviewRequest = onPreview,
         )
 

@@ -15,6 +15,7 @@ import java.nio.file.Paths
  * <root>/media/        导入后的原文件副本
  * <root>/thumbnails/   图片缩略图
  * <root>/renders/      色彩壁纸渲染出的 PNG
+ * <root>/saver.json    屏保插件读取的当前壁纸
  * ```
  */
 class AppPaths(val root: Path) {
@@ -25,6 +26,8 @@ class AppPaths(val root: Path) {
     val mediaDir: Path = root.resolve("media")
     val thumbnailDir: Path = root.resolve("thumbnails")
     val renderDir: Path = root.resolve("renders")
+    /** 系统屏保插件（Lucerna.saver）在独立进程里读取的当前壁纸。 */
+    val saverFile: Path = root.resolve("saver.json")
 
     fun ensure() {
         Files.createDirectories(root)

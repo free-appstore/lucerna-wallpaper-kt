@@ -1,0 +1,19 @@
+// Project tasks configuration. See https://zed.dev/docs/tasks for documentation.
+[
+  {
+    "label": "desktopApp [hot]",
+    "command": "./gradlew hotRun --mainClass \"com.lucerna.app.MainKt\"",
+  },
+  {
+    "label": "desktopApp [debug]",
+    "command": "./gradlew run",
+  },
+  {
+    "label": "desktopApp [release]",
+    "command": "./gradlew runRelease",
+  },
+  {
+    "label": "packageReleaseDmg",
+    "command": "./gradlew packageReleaseDmg",
+  },
+]

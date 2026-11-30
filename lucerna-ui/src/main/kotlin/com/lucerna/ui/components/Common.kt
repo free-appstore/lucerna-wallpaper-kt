@@ -26,6 +26,7 @@ import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.lucerna.ui.theme.LucernaColors
@@ -63,7 +64,7 @@ fun PillButton(
         modifier = modifier
             .height(LucernaMetrics.SecondaryHeight)
             .clip(RoundedCornerShape(LucernaMetrics.SecondaryRadius))
-            .background(if (selected) LucernaColors.AccentSoft else Color(0x12FFFFFF))
+            .background(if (selected) LucernaColors.AccentSoft else LucernaColors.SurfaceMuted)
             .border(
                 1.dp,
                 if (selected) LucernaColors.Accent.copy(alpha = 0.65f) else LucernaColors.Border,
@@ -111,35 +112,39 @@ fun PrimaryButton(
     text: String,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
+    height: Dp = 38.dp,
+    horizontalPadding: Dp = 0.dp,
     onClick: () -> Unit,
 ) {
     Box(
         modifier = modifier
-            .height(38.dp)
+            .height(height)
             .clip(RoundedCornerShape(10.dp))
-            .background(if (enabled) LucernaColors.Accent else Color(0x22FFC46B))
-            .clickable(enabled = enabled, onClick = onClick),
+            .background(if (enabled) LucernaColors.Accent else LucernaColors.Accent.copy(alpha = 0.14f))
+            .clickable(enabled = enabled, onClick = onClick)
+            .padding(horizontal = horizontalPadding),
         contentAlignment = Alignment.Center,
     ) {
         Text(
             text = text,
             style = LucernaText.button,
-            color = if (enabled) Color(0xFF1A1408) else LucernaColors.TextTertiary,
+            color = if (enabled) LucernaColors.OnAccent else LucernaColors.TextTertiary,
         )
     }
 }
 
-/** 次级描边按钮。 */
+/** 次级描边按钮；[height] 可调成和主按钮同高。 */
 @Composable
 fun GhostButton(
     text: String,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
+    height: Dp = 30.dp,
     onClick: () -> Unit,
 ) {
     Box(
         modifier = modifier
-            .height(30.dp)
+            .height(height)
             .clip(RoundedCornerShape(9.dp))
             .border(1.dp, LucernaColors.BorderStrong, RoundedCornerShape(9.dp))
             .clickable(enabled = enabled, onClick = onClick)
@@ -187,7 +192,7 @@ fun ToggleRow(
             onCheckedChange = onCheckedChange,
             modifier = Modifier.scale(0.72f),
             colors = SwitchDefaults.colors(
-                checkedThumbColor = Color(0xFF1A1408),
+                checkedThumbColor = LucernaColors.OnAccent,
                 checkedTrackColor = LucernaColors.Accent,
                 uncheckedThumbColor = LucernaColors.TextSecondary,
                 uncheckedTrackColor = LucernaColors.Track,
@@ -207,7 +212,7 @@ fun ThinDivider(
         modifier = modifier
             .fillMaxWidth()
             .height(1.dp)
-            .background(Color(0x10FFFFFF)),
+            .background(LucernaColors.Divider),
     )
 }
 

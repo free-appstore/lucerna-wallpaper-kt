@@ -4,6 +4,7 @@ import com.lucerna.core.model.ColorFill
 import com.lucerna.core.model.ColorKind
 import com.lucerna.core.model.Rgb
 import com.lucerna.core.model.gradientEndpoints
+import kotlinx.serialization.json.Json
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
@@ -80,6 +81,62 @@ class ColorFillTest {
 
         // 渐变没有这个下限
         assertEquals(2, ColorFill(kind = ColorKind.GRADIENT, colors = colors, steps = 2).normalized().steps)
+    }
+
+    @Test
+    fun `自定义色点位置影响采样`() {
+        val fill = ColorFill(
+            kind = ColorKind.GRADIENT,
+            colors = listOf(Rgb.Black, Rgb.White),
+            stops = listOf(0f, 0.5f),
+        )
+        // 第二个色点之前线性过渡，之后保持白色
+        assertTrue(kotlin.math.abs(fill.sample(0.125f).r - 0.25f) < 1e-4f)
+        assertEquals(1f, fill.sample(0.75f).r)
+    }
+
+    @Test
+    fun `拖动色点越过邻居会重排颜色`() {
+        val fill = ColorFill(
+            kind = ColorKind.GRADIENT,
+            colors = listOf(Rgb.Black, Rgb.White, Rgb.of(0xFF0000)),
+        )
+        val moved = fill.moveStop(2, 0.2f)
+        assertEquals(1, moved.index)
+        assertEquals(Rgb.of(0xFF0000), moved.fill.colors[1])
+        assertEquals(listOf(0f, 0.2f, 0.5f), moved.fill.stops)
+        // 重排后第 1 个位置仍然是刚拖的红点
+        assertEquals(0.2f, moved.fill.stopAt(1))
+    }
+
+    @Test
+    fun `色点数量与颜色不一致时回退均分`() {
+        val fill = ColorFill(
+            kind = ColorKind.GRADIENT,
+            colors = listOf(Rgb.Black, Rgb.White),
+            stops = listOf(0.3f),
+        ).normalized()
+        assertEquals(emptyList(), fill.stops)
+        assertEquals(listOf(0f, 1f), fill.stopPositions())
+    }
+
+    @Test
+    fun `加色会为新色点补上位置`() {
+        val fill = ColorFill(
+            kind = ColorKind.GRADIENT,
+            colors = listOf(Rgb.Black, Rgb.White),
+            stops = listOf(0f, 0.4f),
+        ).addingColor()
+        assertEquals(listOf(0f, 0.4f, 0.4f), fill.stops)
+    }
+
+    @Test
+    fun `旧数据没有色点字段时按均分`() {
+        val legacy = Json.decodeFromString<ColorFill>(
+            """{"kind":"gradient","colors":[{"r":0.0,"g":0.0,"b":0.0},{"r":1.0,"g":1.0,"b":1.0}],"angle":90.0,"steps":4}""",
+        )
+        assertEquals(emptyList(), legacy.stops)
+        assertEquals(listOf(0f, 1f), legacy.stopPositions())
     }
 
     @Test

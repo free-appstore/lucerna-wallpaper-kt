@@ -11,6 +11,20 @@ enum class ImportFilter(val label: String) {
     VIDEO("视频"),
 }
 
+/** 导入页的常用位置；标签由界面按当前语言决定。 */
+enum class RootKind {
+    HOME,
+    PICTURES,
+    MOVIES,
+    DOWNLOADS,
+    DESKTOP,
+}
+
+data class BrowseRoot(
+    val kind: RootKind,
+    val file: File,
+)
+
 /** 导入页文件列表的一行。 */
 data class BrowserEntry(
     val name: String,
@@ -58,18 +72,18 @@ object FileBrowser {
     }
 
     /** 常用位置，只返回真实存在的目录。 */
-    fun roots(): List<Pair<String, File>> {
+    fun roots(): List<BrowseRoot> {
         val home = File(System.getProperty("user.home"))
         val candidates = listOf(
-            "主目录" to home,
-            "图片" to File(home, "Pictures"),
-            "影片" to File(home, "Movies"),
-            "下载" to File(home, "Downloads"),
-            "桌面" to File(home, "Desktop"),
+            RootKind.HOME to home,
+            RootKind.PICTURES to File(home, "Pictures"),
+            RootKind.MOVIES to File(home, "Movies"),
+            RootKind.DOWNLOADS to File(home, "Downloads"),
+            RootKind.DESKTOP to File(home, "Desktop"),
         )
         val roots = candidates.filter { it.second.isDirectory }.toMutableList()
-        if (roots.none { it.second == home }) roots.add(0, "主目录" to home)
-        return roots
+        if (roots.none { it.second == home }) roots.add(0, RootKind.HOME to home)
+        return roots.map { BrowseRoot(it.first, it.second) }
     }
 
     /** 上一级目录，已到根目录时返回自身。 */

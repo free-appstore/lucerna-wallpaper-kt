@@ -1,16 +1,13 @@
-@file:OptIn(ExperimentalFoundationApi::class, ExperimentalLayoutApi::class)
+@file:OptIn(ExperimentalFoundationApi::class)
 
 package com.lucerna.ui.pages
 
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.*
-import androidx.compose.foundation.gestures.awaitEachGesture
-import androidx.compose.foundation.gestures.awaitFirstDown
-import androidx.compose.foundation.gestures.detectDragGestures
-import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.gestures.waitForUpOrCancellation
+import androidx.compose.foundation.gestures.*
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
@@ -24,24 +21,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.geometry.CornerRadius
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Rect
-import androidx.compose.ui.geometry.RoundRect
-import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.geometry.*
+import androidx.compose.ui.graphics.*
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.toComposeImageBitmap
-import androidx.compose.ui.input.key.Key
-import androidx.compose.ui.input.key.KeyEventType
-import androidx.compose.ui.input.key.key
-import androidx.compose.ui.input.key.onPreviewKeyEvent
-import androidx.compose.ui.input.key.type
+import androidx.compose.ui.input.key.*
+import androidx.compose.ui.input.pointer.isPrimaryPressed
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.semantics.contentDescription
@@ -53,12 +38,10 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.lucerna.core.model.ColorFill
-import com.lucerna.core.model.ColorKind
-import com.lucerna.core.model.Rgb
-import com.lucerna.core.model.randomized
+import com.lucerna.core.model.*
 import com.lucerna.core.render.ColorRenderer
 import com.lucerna.ui.components.*
+import com.lucerna.ui.i18n.LocalStrings
 import com.lucerna.ui.state.LucernaState
 import com.lucerna.ui.theme.LucernaColors
 import com.lucerna.ui.theme.LucernaMetrics
@@ -73,7 +56,7 @@ private val CardHeaderHeight = 24.dp
 /** 方向 / 阶数一行的高度：够放 22dp 的九宫格，从颜色卡手里让出高度。 */
 private val BottomRowHeight = 114.dp
 
-/** 色彩页各区块之间的统一间距（预览 / 类型 / 编辑卡 / 方向行 / 按钮）。 */
+/** 色彩页各区块之间的统一间距（预览 / 类型 / 编辑卡 / 方向行 / 按钮）：页内元素间距 8dp。 */
 private val SectionGap = 8.dp
 
 /** 「色彩」页：纯色 / 渐变 / 色阶编辑器。 */
@@ -86,25 +69,19 @@ fun ColorPage(
         // 预览与类型选择固定在顶部，下面的编辑区正好铺满剩余高度
         ColorPreview(
             fill = fill,
+            selectedIndex = state.selectedColorIndex,
+            onSelectColor = { state.selectedColorIndex = it },
             onReveal = state::openRenders,
+            onFillChange = state::updateColorDraft,
         )
         Spacer(Modifier.height(SectionGap))
 
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(LucernaMetrics.SecondaryGap),
-        ) {
-            ColorKind.entries.forEach { kind ->
-                PillButton(
-                    text = kind.label,
-                    selected = fill.kind == kind,
-                    modifier = Modifier.weight(1f),
-                    onClick = {
-                        state.updateColorDraft(fill.copy(kind = kind).normalized())
-                    },
-                )
-            }
-        }
+        ColorKindSlider(
+            current = fill.kind,
+            onSelect = { kind ->
+                state.updateColorDraft(fill.copy(kind = kind).normalized())
+            },
+        )
         Spacer(Modifier.height(SectionGap))
 
         val withAngle = fill.kind.usesAngle
@@ -154,10 +131,72 @@ fun ColorPage(
             )
             Spacer(Modifier.width(SectionGap))
             PrimaryButton(
-                text = "添加并应用",
+                text = LocalStrings.current.addAndApply,
                 modifier = Modifier.weight(1f),
                 onClick = { state.addAndApplyColor(fill) },
             )
+        }
+    }
+}
+
+/**
+ * 色彩类型（纯色 / 渐变 / 色阶）：一条三格滑动条。
+ *
+ * 选中格是半透明黄底 + 2dp 黄边，滑块在类型之间平移，文字颜色跟着滑块过渡。
+ */
+@Composable
+private fun ColorKindSlider(
+    current: ColorKind,
+    onSelect: (ColorKind) -> Unit,
+) {
+    val kinds = ColorKind.entries
+    val strings = LocalStrings.current
+    val shape = RoundedCornerShape(LucernaMetrics.SecondaryRadius)
+    val progress by animateFloatAsState(
+        targetValue = kinds.indexOf(current).coerceAtLeast(0).toFloat(),
+        animationSpec = tween(durationMillis = 220, easing = FastOutSlowInEasing),
+        label = "colorKindIndicator",
+    )
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(LucernaMetrics.SecondaryHeight)
+            .clip(shape)
+            .background(LucernaColors.SurfaceSubtle)
+            .border(1.dp, LucernaColors.Border, shape)
+            .padding(2.dp),
+    ) {
+        BoxWithConstraints(Modifier.fillMaxSize()) {
+            val itemWidth = maxWidth / kinds.size
+            Box(
+                modifier = Modifier
+                    .offset(x = itemWidth * progress)
+                    .width(itemWidth)
+                    .fillMaxHeight()
+                    .clip(RoundedCornerShape(6.dp))
+                    .background(LucernaColors.AccentSoft)
+                    .border(1.dp, LucernaColors.Accent, RoundedCornerShape(6.dp)),
+            )
+            Row(Modifier.fillMaxSize()) {
+                kinds.forEachIndexed { index, kind ->
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxHeight()
+                            .clip(RoundedCornerShape(6.dp))
+                            .clickable { onSelect(kind) },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        val distance = abs(progress - index).coerceIn(0f, 1f)
+                        Text(
+                            text = strings.colorKindLabel(kind),
+                            fontSize = 11.sp,
+                            fontWeight = if (kind == current) FontWeight.SemiBold else FontWeight.Normal,
+                            color = lerp(LucernaColors.TextSecondary, LucernaColors.Accent, 1f - distance),
+                        )
+                    }
+                }
+            }
         }
     }
 }
@@ -173,13 +212,14 @@ private fun RefreshButton(
 ) {
     val rotation = remember { Animatable(0f) }
     val scope = rememberCoroutineScope()
+    val strings = LocalStrings.current
     Box(
         modifier = Modifier
             .size(38.dp)
             .clip(RoundedCornerShape(10.dp))
-            .background(Color(0x12FFFFFF))
+            .background(LucernaColors.SurfaceMuted)
             .border(1.dp, LucernaColors.Border, RoundedCornerShape(10.dp))
-            .semantics { contentDescription = "随机配色" }
+            .semantics { contentDescription = strings.randomColors }
             .clickable {
                 onClick()
                 scope.launch {
@@ -218,6 +258,7 @@ private fun ColorEditorCard(
 ) {
     val index = state.selectedColorIndex.coerceIn(0, fill.wellCount - 1)
     val current = fill.colorAt(index)
+    val strings = LocalStrings.current
     var decimal by remember { mutableStateOf(false) }
     val applyColor: (Rgb) -> Unit = { rgb -> state.updateColorDraft(fill.withColor(index, rgb)) }
 
@@ -229,7 +270,7 @@ private fun ColorEditorCard(
             modifier = Modifier.fillMaxWidth().height(CardHeaderHeight),
             verticalAlignment = Alignment.Top,
         ) {
-            CardLabel("颜色")
+            CardLabel(strings.color)
             Spacer(Modifier.weight(1f))
             if (decimal) {
                 RgbInputs(
@@ -317,20 +358,21 @@ private fun NumberModeToggle(
     decimal: Boolean,
     onChange: (Boolean) -> Unit,
 ) {
+    val strings = LocalStrings.current
     Row(
         modifier = Modifier
             .height(24.dp)
             .clip(RoundedCornerShape(6.dp))
-            .background(Color(0x0CFFFFFF))
+            .background(LucernaColors.SurfaceSubtle)
             .border(1.dp, LucernaColors.Border, RoundedCornerShape(6.dp))
             .padding(2.dp),
     ) {
         ModeSegment(
-            text = "16进制",
+            text = strings.hexMode,
             selected = !decimal,
         ) { onChange(false) }
         ModeSegment(
-            text = "10进制",
+            text = strings.decimalMode,
             selected = decimal,
         ) { onChange(true) }
     }
@@ -376,7 +418,7 @@ private fun HexColorInput(
             .width(104.dp)
             .height(24.dp)
             .clip(RoundedCornerShape(7.dp))
-            .background(Color(0x12FFFFFF))
+            .background(LucernaColors.SurfaceMuted)
             .border(
                 1.dp,
                 if (focused) LucernaColors.Accent.copy(alpha = 0.65f) else LucernaColors.Border,
@@ -492,10 +534,11 @@ private fun DirectionCard(
         modifier = modifier,
         padding = 10,
     ) {
+        val strings = LocalStrings.current
         Box(Modifier.fillMaxSize()) {
             Column(Modifier.fillMaxHeight()) {
                 // 与颜色 / 阶数相同：label 距卡片左、上都是 10dp
-                CardLabel("角度")
+                CardLabel(strings.angle)
                 Spacer(Modifier.height(4.dp))
                 Box(
                     modifier = Modifier.weight(1f).fillMaxWidth(),
@@ -559,7 +602,7 @@ private fun DirectionCell(
             .size(30.dp)
             // clip 与 border 用同一个 6dp 圆角，选中时四个角不会被切掉
             .clip(RoundedCornerShape(6.dp))
-            .background(if (selected) LucernaColors.AccentSoft else Color(0x10FFFFFF))
+            .background(if (selected) LucernaColors.AccentSoft else LucernaColors.SurfaceSubtle)
             .border(
                 1.dp,
                 if (selected) LucernaColors.Accent.copy(alpha = 0.65f) else LucernaColors.Border,
@@ -585,13 +628,14 @@ private fun StepsCard(
     modifier: Modifier = Modifier,
 ) {
     val minSteps = fill.colors.size.coerceIn(ColorFill.MIN_STEPS, ColorFill.MAX_STEPS)
+    val strings = LocalStrings.current
     GlassCard(
         modifier = modifier,
         padding = 10,
     ) {
         Column(Modifier.fillMaxSize()) {
             // 与颜色 / 角度相同：label 距卡片左、上都是 10dp
-            CardLabel("阶数")
+            CardLabel(strings.stepsLabel)
             Spacer(Modifier.height(4.dp))
             Box(
                 modifier = Modifier.weight(1f).fillMaxWidth(),
@@ -612,7 +656,7 @@ private fun StepsCard(
                         StepperButton(
                             enabled = fill.steps < ColorFill.MAX_STEPS,
                             up = true,
-                            description = "阶数加一",
+                            description = strings.increaseSteps,
                         ) {
                             val draft = state.colorDraft
                             state.updateColorDraft(draft.copy(steps = draft.steps + 1).normalized())
@@ -620,7 +664,7 @@ private fun StepsCard(
                         StepperButton(
                             enabled = fill.steps > minSteps,
                             up = false,
-                            description = "阶数减一",
+                            description = strings.decreaseSteps,
                         ) {
                             val draft = state.colorDraft
                             state.updateColorDraft(draft.copy(steps = draft.steps - 1).normalized())
@@ -629,11 +673,7 @@ private fun StepsCard(
                 }
             }
             // 颜色多到 20 个时区间只剩一个值，直接显示 20 阶
-            val rangeHint = if (minSteps >= ColorFill.MAX_STEPS) {
-                "${ColorFill.MAX_STEPS} 阶"
-            } else {
-                "$minSteps–${ColorFill.MAX_STEPS} 阶"
-            }
+            val rangeHint = strings.stepsRange(minSteps, ColorFill.MAX_STEPS)
             Text(
                 text = rangeHint,
                 fontSize = 9.sp,
@@ -659,7 +699,7 @@ private fun StepperButton(
         modifier = Modifier
             .size(14.dp)
             .clip(RoundedCornerShape(4.dp))
-            .background(Color(0x14FFFFFF))
+            .background(LucernaColors.ControlSurface)
             .border(1.dp, LucernaColors.Border, RoundedCornerShape(4.dp))
             .semantics { contentDescription = description }
             .pointerInput(enabled) {
@@ -719,7 +759,7 @@ private fun NumericField(
         modifier = modifier
             .height(fieldHeight)
             .clip(RoundedCornerShape(8.dp))
-            .background(Color(0x12FFFFFF))
+            .background(LucernaColors.SurfaceMuted)
             .border(
                 1.dp,
                 if (focused) LucernaColors.Accent.copy(alpha = 0.65f) else LucernaColors.Border,
@@ -772,14 +812,18 @@ private fun NumericField(
 @Composable
 private fun ColorPreview(
     fill: ColorFill,
+    selectedIndex: Int,
+    onSelectColor: (Int) -> Unit,
     onReveal: () -> Unit,
+    onFillChange: (ColorFill) -> Unit,
 ) {
     val bitmap = remember(fill) {
         ColorRenderer.render(fill, 720, 405).toComposeImageBitmap()
     }
+    val strings = LocalStrings.current
     val menuState = remember { ContextMenuState() }
     ContextMenuArea(
-        items = { listOf(ContextMenuItem("打开文件位置") { onReveal() }) },
+        items = { listOf(ContextMenuItem(strings.openFileLocation) { onReveal() }) },
         state = menuState,
     ) {
         Box(
@@ -791,12 +835,12 @@ private fun ColorPreview(
         ) {
             Image(
                 bitmap = bitmap,
-                contentDescription = "色彩预览",
+                contentDescription = strings.colorPreview,
                 contentScale = ContentScale.Crop,
                 modifier = Modifier.fillMaxSize(),
             )
             Text(
-                text = fill.summary(),
+                text = strings.colorSummary(fill),
                 fontSize = 9.5.sp,
                 color = Color.White.copy(alpha = 0.85f),
                 modifier = Modifier
@@ -806,8 +850,243 @@ private fun ColorPreview(
                     .background(Color(0x66000000))
                     .padding(horizontal = 7.dp, vertical = 3.dp),
             )
+            // 渐变 / 色阶：两端的色点拖动控制角度，中间色点调整位置；
+            // 空白处拖动也可以直接旋转方向
+            if (fill.kind.usesAngle) {
+                GradientHandles(
+                    fill = fill,
+                    selectedIndex = selectedIndex,
+                    onSelectColor = onSelectColor,
+                    onFillChange = onFillChange,
+                    modifier = Modifier.fillMaxSize(),
+                )
+            }
         }
     }
+}
+
+/**
+ * 预览上的直接操作层。
+ *
+ * 两端的色点用来旋转渐变方向，中间色点沿渐变轴移动位置；拖动空白处也会旋转方向。
+ * 渐变轴会裁到预览可见范围内：渐变线本来为了铺满画面会伸到预览外，不裁的话
+ * 两端的颜色会看不见，也就没法抓住它们控制角度。
+ */
+@Composable
+private fun GradientHandles(
+    fill: ColorFill,
+    selectedIndex: Int,
+    onSelectColor: (Int) -> Unit,
+    onFillChange: (ColorFill) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val latestFill by rememberUpdatedState(fill)
+    val latestOnSelect by rememberUpdatedState(onSelectColor)
+    val latestOnFill by rememberUpdatedState(onFillChange)
+    val handleRadius = 7.dp
+    val hitRadius = 16.dp
+    val handleInset = 11.dp
+    val handleAccent = LucernaColors.Accent
+
+    Canvas(
+        modifier = modifier.pointerInput(Unit) {
+            awaitEachGesture {
+                val down = awaitFirstDown(requireUnconsumed = false)
+                // 右键留给预览的「打开文件位置」上下文菜单
+                if (!currentEvent.buttons.isPrimaryPressed) return@awaitEachGesture
+                val canvasSize = Size(size.width.toFloat(), size.height.toFloat())
+                val inset = handleInset.toPx()
+                // 手势内用工作副本连续修改：越过邻居重排后索引会变，
+                // 不能等重组回写 latestFill，否则快速拖动时可能移动错颜色
+                val fillAtPress = latestFill
+                val hit = handleIndexAt(down.position, canvasSize, fillAtPress, hitRadius.toPx(), inset)
+                if (hit == null) {
+                    // 空白处：移动超过手势阈值后才旋转，避免点击预览时角度乱跳
+                    val change = awaitTouchSlopOrCancellation(down.id) { move, _ -> move.consume() }
+                        ?: return@awaitEachGesture
+                    var working = fillAtPress.copy(angle = gradientAngleAt(change.position, canvasSize))
+                    latestOnFill(working)
+                    drag(change.id) { move ->
+                        move.consume()
+                        working = working.copy(angle = gradientAngleAt(move.position, canvasSize))
+                        latestOnFill(working)
+                    }
+                } else {
+                    down.consume()
+                    latestOnSelect(hit)
+                    val endpointFlip = when (hit) {
+                        0 -> 180f
+                        fillAtPress.colors.lastIndex -> 0f
+                        else -> null
+                    }
+                    if (endpointFlip != null) {
+                        // 两端的色点控制角度：和空白拖动一样等手势阈值，
+                        // 按住不放只是选中颜色，不会因为按偏一点就转动。
+                        val change = awaitTouchSlopOrCancellation(down.id) { move, _ -> move.consume() }
+                            ?: return@awaitEachGesture
+                        var working = fillAtPress.copy(
+                            angle = pointerAngle(change.position, canvasSize, endpointFlip),
+                        )
+                        latestOnFill(working)
+                        drag(change.id) { move ->
+                            move.consume()
+                            working = working.copy(
+                                angle = pointerAngle(move.position, canvasSize, endpointFlip),
+                            )
+                            latestOnFill(working)
+                        }
+                    } else {
+                        var dragIndex: Int = hit
+                        var working = fillAtPress
+                        drag(down.id) { move ->
+                            move.consume()
+                            val moved = working.moveStop(
+                                index = dragIndex,
+                                position = axisFraction(move.position, canvasSize, working.angle, inset),
+                            )
+                            working = moved.fill
+                            dragIndex = moved.index
+                            latestOnSelect(dragIndex)
+                            latestOnFill(working)
+                        }
+                    }
+                }
+            }
+        },
+    ) {
+        val (start, end) = gradientAxis(fill.angle, size, handleInset.toPx())
+        val axis = end - start
+        val length = axis.getDistance()
+        if (length > 1f) {
+            val unit = axis / length
+            val normal = Offset(-unit.y, unit.x)
+            val wing = 6.dp.toPx()
+            val back = end - unit * wing
+            val lineColor = Color.White.copy(alpha = 0.5f)
+            drawLine(lineColor, start, end, strokeWidth = 1.dp.toPx())
+            drawLine(lineColor, end, back + normal * (wing * 0.6f), strokeWidth = 1.dp.toPx())
+            drawLine(lineColor, end, back - normal * (wing * 0.6f), strokeWidth = 1.dp.toPx())
+        }
+        val positions = fill.stopPositions()
+        positions.forEachIndexed { index, position ->
+            val center = start + (end - start) * position
+            val rgb = fill.colorAt(index)
+            val selected = index == selectedIndex
+            val radius = handleRadius.toPx()
+            drawCircle(
+                color = Color.Black.copy(alpha = 0.35f),
+                radius = radius + 1.5.dp.toPx(),
+                center = center,
+            )
+            drawCircle(
+                color = Color.White,
+                radius = radius + if (selected) 1.5.dp.toPx() else 0.5.dp.toPx(),
+                center = center,
+            )
+            drawCircle(
+                color = Color(rgb.r, rgb.g, rgb.b),
+                radius = radius - 2.dp.toPx(),
+                center = center,
+            )
+            if (selected) {
+                drawCircle(
+                    color = handleAccent,
+                    radius = radius + 3.dp.toPx(),
+                    center = center,
+                    style = Stroke(1.5.dp.toPx()),
+                )
+            }
+        }
+    }
+}
+
+/**
+ * 渐变轴（画布坐标），裁到预览内缩 [inset] 像素的矩形里。
+ *
+ * [gradientEndpoints] 为了让渐变铺满画面，端点可能落在矩形外（斜角时常见）。
+ * 直接按那些端点画色点会让两端的颜色跑出预览看不见；这里取渐变线与内缩矩形的
+ * 两个交点，方向不变，但所有色点（包括两端）都能显示在预览里。
+ */
+internal fun gradientAxis(angle: Float, size: Size, inset: Float): Pair<Offset, Offset> {
+    val (start, end) = gradientEndpoints(angle, size.width / size.height.coerceAtLeast(1f))
+    val startPx = Offset(start.x * size.width, start.y * size.height)
+    val endPx = Offset(end.x * size.width, end.y * size.height)
+    val axis = endPx - startPx
+    if (axis.getDistance() <= 0.001f) return startPx to endPx
+
+    val right = size.width - inset
+    val bottom = size.height - inset
+    if (right <= inset || bottom <= inset) return startPx to endPx
+
+    val intersections = ArrayList<Float>(4)
+    fun addIfInside(t: Float, x: Float, y: Float) {
+        if (x >= inset - 0.01f && x <= right + 0.01f && y >= inset - 0.01f && y <= bottom + 0.01f) {
+            intersections += t
+        }
+    }
+    // 与内缩矩形的四条边求交；只保留交点落在对应边范围内的 t
+    if (abs(axis.x) > 0.0001f) {
+        val txLeft = (inset - startPx.x) / axis.x
+        addIfInside(txLeft, inset, startPx.y + axis.y * txLeft)
+        val txRight = (right - startPx.x) / axis.x
+        addIfInside(txRight, right, startPx.y + axis.y * txRight)
+    }
+    if (abs(axis.y) > 0.0001f) {
+        val tyTop = (inset - startPx.y) / axis.y
+        addIfInside(tyTop, startPx.x + axis.x * tyTop, inset)
+        val tyBottom = (bottom - startPx.y) / axis.y
+        addIfInside(tyBottom, startPx.x + axis.x * tyBottom, bottom)
+    }
+    if (intersections.isEmpty()) return startPx to endPx
+    val tStart = intersections.min()
+    val tEnd = intersections.max()
+    return (startPx + axis * tStart) to (startPx + axis * tEnd)
+}
+
+/** 指针相对预览中心的角度；拖动起点色点时翻转 180°，让被拖的色点始终跟着指针。 */
+private fun pointerAngle(position: Offset, size: Size, flip: Float): Float =
+    (gradientAngleAt(position, size) + flip).mod(360f)
+
+/** 指针在渐变轴上的位置（0..1）。 */
+private fun axisFraction(position: Offset, size: Size, angle: Float, inset: Float): Float {
+    val (start, end) = gradientAxis(angle, size, inset)
+    val axis = end - start
+    val lengthSquared = axis.x * axis.x + axis.y * axis.y
+    if (lengthSquared <= 0.001f) return 0f
+    val relative = position - start
+    val projected = (relative.x * axis.x + relative.y * axis.y) / lengthSquared
+    return projected.coerceIn(0f, 1f)
+}
+
+/** 以预览中心为起点、指向指针的角度，0° 向右，顺时针增长。 */
+private fun gradientAngleAt(position: Offset, size: Size): Float {
+    val radians = atan2(
+        (position.y - size.height / 2f).toDouble(),
+        (position.x - size.width / 2f).toDouble(),
+    )
+    return Math.toDegrees(radians).toFloat().mod(360f)
+}
+
+/** 距离指针最近的色点下标；超出 [hitRadius] 返回 null。 */
+private fun handleIndexAt(
+    position: Offset,
+    size: Size,
+    fill: ColorFill,
+    hitRadius: Float,
+    inset: Float,
+): Int? {
+    val (start, end) = gradientAxis(fill.angle, size, inset)
+    var bestIndex: Int? = null
+    var bestDistance = hitRadius
+    fill.stopPositions().forEachIndexed { index, t ->
+        val center = start + (end - start) * t
+        val distance = (position - center).getDistance()
+        if (distance <= bestDistance) {
+            bestDistance = distance
+            bestIndex = index
+        }
+    }
+    return bestIndex
 }
 
 @Composable
@@ -823,7 +1102,7 @@ private fun ColorWell(
             .background(Color(color.r, color.g, color.b))
             .border(
                 if (selected) 2.dp else 1.dp,
-                if (selected) Color.White else Color(0x33FFFFFF),
+                if (selected) Color.White else LucernaColors.BorderStrong,
                 CircleShape,
             )
             .clickable(onClick = onClick),
@@ -840,7 +1119,7 @@ private fun SmallRoundButton(
         modifier = Modifier
             .size(22.dp)
             .clip(CircleShape)
-            .background(Color(0x14FFFFFF))
+            .background(LucernaColors.ControlSurface)
             .border(1.dp, LucernaColors.Border, CircleShape)
             .clickable(enabled = enabled, onClick = onClick),
         contentAlignment = Alignment.Center,
@@ -873,6 +1152,7 @@ private fun ColorComponentSlider(
     onChange: (Float) -> Unit,
 ) {
     val interactionSource = remember { MutableInteractionSource() }
+    val sliderDescription = LocalStrings.current.componentSlider(label)
     val sliderColors = SliderDefaults.colors(
         thumbColor = LucernaColors.Accent,
         activeTrackColor = Color.Transparent,
@@ -905,14 +1185,16 @@ private fun ColorComponentSlider(
                     enabled = true,
                 )
             },
-            track = { GradientTrack(
-                fraction = value.coerceIn(0f, 1f),
-                gradient = gradient,
-            ) },
+            track = {
+                GradientTrack(
+                    fraction = value.coerceIn(0f, 1f),
+                    gradient = gradient,
+                )
+            },
             modifier = Modifier
                 .weight(1f)
                 .fillMaxHeight()
-                .semantics { contentDescription = "$label 分量滑杆" },
+                .semantics { contentDescription = sliderDescription },
         )
         Text(
             text = "${(value.coerceIn(0f, 1f) * 255).roundToInt()}",
@@ -943,11 +1225,25 @@ private fun GradientTrack(
 
         val activeEnd = valueX - halfGap
         if (activeEnd > 0f) {
-            drawTrackPart(brush, start = 0f, end = activeEnd, height = height, startCorner = outerCorner, endCorner = innerCorner)
+            drawTrackPart(
+                brush,
+                start = 0f,
+                end = activeEnd,
+                height = height,
+                startCorner = outerCorner,
+                endCorner = innerCorner
+            )
         }
         val inactiveStart = valueX + halfGap
         if (inactiveStart < size.width) {
-            drawTrackPart(brush, start = inactiveStart, end = size.width, height = height, startCorner = innerCorner, endCorner = outerCorner)
+            drawTrackPart(
+                brush,
+                start = inactiveStart,
+                end = size.width,
+                height = height,
+                startCorner = innerCorner,
+                endCorner = outerCorner
+            )
         }
         // 轨道末端的停靠点，和默认 Slider 一样距端点 8dp
         drawCircle(
@@ -987,6 +1283,11 @@ private fun AngleDial(
     onChange: (Int) -> Unit,
 ) {
     val onAngle by rememberUpdatedState(onChange)
+    // Canvas 的 draw 作用域不是 composable：先把随主题变化的颜色读出来
+    val dialFill = LucernaColors.SurfaceMuted
+    val dialStroke = LucernaColors.BorderStrong
+    val dialAccent = LucernaColors.Accent
+    val dialCenter = LucernaColors.PanelTop
     Canvas(
         modifier = Modifier
             .size(58.dp)
@@ -1004,15 +1305,15 @@ private fun AngleDial(
     ) {
         val radius = size.minDimension / 2f
         val center = Offset(radius, radius)
-        drawCircle(color = Color(0x12FFFFFF), radius = radius)
-        drawCircle(color = Color(0x33FFFFFF), radius = radius, style = Stroke(1f))
+        drawCircle(color = dialFill, radius = radius)
+        drawCircle(color = dialStroke, radius = radius, style = Stroke(1f))
         // 刻度
         repeat(12) { index ->
             val theta = index * 30.0 * PI / 180.0
             val inner = radius * 0.78f
             val outer = radius * 0.9f
             drawLine(
-                color = Color(0x33FFFFFF),
+                color = dialStroke,
                 start = Offset(center.x + (cos(theta) * inner).toFloat(), center.y + (sin(theta) * inner).toFloat()),
                 end = Offset(center.x + (cos(theta) * outer).toFloat(), center.y + (sin(theta) * outer).toFloat()),
                 strokeWidth = 1.2f,
@@ -1024,14 +1325,14 @@ private fun AngleDial(
             center.y + (sin(theta) * radius * 0.66).toFloat(),
         )
         drawLine(
-            color = LucernaColors.Accent,
+            color = dialAccent,
             start = center,
             end = tip,
             strokeWidth = 2.4f,
             cap = androidx.compose.ui.graphics.StrokeCap.Round,
         )
-        drawCircle(color = LucernaColors.Accent, radius = radius * 0.13f, center = tip)
-        drawCircle(color = Color(0xFF1A1D27), radius = radius * 0.09f, center = center)
+        drawCircle(color = dialAccent, radius = radius * 0.13f, center = tip)
+        drawCircle(color = dialCenter, radius = radius * 0.09f, center = center)
     }
 }
 

@@ -21,8 +21,14 @@ interface WallpaperActions {
     fun setAllSpacesShared(enabled: Boolean)
     fun setTrayIconStyle(style: TrayIconStyle)
     fun openWallpaperSettings()
-    fun testScreensaver()
     fun openFileLocation(path: String)
     fun openDirectory(path: String)
+
+    /** 系统文件选择框：只允许 .json；取消或读取失败返回 null。 */
+    fun openJsonFile(title: String): String?
+
+    /** 系统保存对话框：把 JSON 写到用户选择的位置，成功返回 true。 */
+    fun saveJsonFile(title: String, suggestedName: String, content: String): Boolean
+
     fun quit()
 }

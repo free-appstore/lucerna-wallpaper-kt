@@ -52,7 +52,15 @@ class LucernaDb private constructor(
             Files.createDirectories(paths.root)
             val database = Room.databaseBuilder<LucernaDatabase>(paths.databaseFile.toAbsolutePath().toString())
                 .setDriver(BundledSQLiteDriver())
-                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
+                .addMigrations(
+                    MIGRATION_1_2,
+                    MIGRATION_2_3,
+                    MIGRATION_3_4,
+                    MIGRATION_4_5,
+                    MIGRATION_5_6,
+                    MIGRATION_6_7,
+                    MIGRATION_7_8,
+                )
                 .setQueryCoroutineContext(Dispatchers.IO)
                 .build()
             return LucernaDb(database, paths)
@@ -62,7 +70,15 @@ class LucernaDb private constructor(
         fun inMemory(): LucernaDb {
             val database = Room.inMemoryDatabaseBuilder<LucernaDatabase>()
                 .setDriver(BundledSQLiteDriver())
-                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
+                .addMigrations(
+                    MIGRATION_1_2,
+                    MIGRATION_2_3,
+                    MIGRATION_3_4,
+                    MIGRATION_4_5,
+                    MIGRATION_5_6,
+                    MIGRATION_6_7,
+                    MIGRATION_7_8,
+                )
                 .setQueryCoroutineContext(Dispatchers.IO)
                 .build()
             return LucernaDb(database, null)
@@ -200,5 +216,34 @@ internal val MIGRATION_2_3 = object : Migration(2, 3) {
 internal val MIGRATION_3_4 = object : Migration(3, 4) {
     override suspend fun migrate(connection: SQLiteConnection) {
         connection.execSQL("ALTER TABLE settings ADD COLUMN videoSpeed REAL NOT NULL DEFAULT 1.0")
+    }
+}
+
+/** v5：视频缩略图记录选中的帧时间，避免每次重新扫描黑帧。 */
+internal val MIGRATION_4_5 = object : Migration(4, 5) {
+    override suspend fun migrate(connection: SQLiteConnection) {
+        connection.execSQL("ALTER TABLE wallpapers ADD COLUMN thumbnailFrameMs INTEGER")
+    }
+}
+
+/** v6：设置表增加界面语言，默认中文。 */
+internal val MIGRATION_5_6 = object : Migration(5, 6) {
+    override suspend fun migrate(connection: SQLiteConnection) {
+        connection.execSQL("ALTER TABLE settings ADD COLUMN language TEXT NOT NULL DEFAULT 'ZH'")
+    }
+}
+
+/** v7：设置表增加深浅色主题，默认深色。 */
+internal val MIGRATION_6_7 = object : Migration(6, 7) {
+    override suspend fun migrate(connection: SQLiteConnection) {
+        connection.execSQL("ALTER TABLE settings ADD COLUMN appearance TEXT NOT NULL DEFAULT 'DARK'")
+    }
+}
+
+/** v8：设置表增加自定义语言列表与当前激活语言 ID。 */
+internal val MIGRATION_7_8 = object : Migration(7, 8) {
+    override suspend fun migrate(connection: SQLiteConnection) {
+        connection.execSQL("ALTER TABLE settings ADD COLUMN activeLanguageId TEXT")
+        connection.execSQL("ALTER TABLE settings ADD COLUMN customLanguages TEXT NOT NULL DEFAULT '[]'")
     }
 }

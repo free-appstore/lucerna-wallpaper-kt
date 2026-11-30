@@ -20,13 +20,27 @@ enum class TrayIconStyle {
     COLOR,
 
     @SerialName("mono")
-    MONO;
+    MONO,
+}
 
-    val label: String
-        get() = when (this) {
-            COLOR -> "彩色"
-            MONO -> "单色"
-        }
+/** 界面语言；切换后立即生效。 */
+@Serializable
+enum class Language {
+    @SerialName("zh")
+    ZH,
+
+    @SerialName("en")
+    EN,
+}
+
+/** 界面主题：深色偏纯黑，浅色偏纯白。 */
+@Serializable
+enum class Appearance {
+    @SerialName("dark")
+    DARK,
+
+    @SerialName("light")
+    LIGHT,
 }
 
 /**
@@ -57,14 +71,56 @@ data class Settings(
     val allSpacesShared: Boolean = false,
     /** 菜单栏图标配色。 */
     val trayIconStyle: TrayIconStyle = TrayIconStyle.COLOR,
+    /** 界面语言。 */
+    val language: Language = Language.ZH,
+    /**
+     * 当前激活的语言 ID：内置语言是 `ZH` / `EN`，自定义语言是 [CustomLanguage.id]。
+     * 为空时跟随 [language]（兼容老版本设置）。
+     */
+    val activeLanguageId: String? = null,
+    /** 用户添加的自定义语言；内置中文 / 英文不在其中，不能删除。 */
+    val customLanguages: List<CustomLanguage> = emptyList(),
+    /** 界面主题；默认深色。 */
+    val appearance: Appearance = Appearance.DARK,
     /** 导入页上次浏览的目录。 */
     val importDir: String? = null,
 ) {
-    fun normalized(): Settings = copy(
-        volume = volume.coerceIn(0f, 1f),
-        videoSpeed = VideoPlaybackSpeed.normalize(videoSpeed),
-        colorFill = colorFill.normalized(),
-        // 去重后每份色彩只留一条，避免同一份色彩在「我的」里重复出现
-        savedColors = savedColors.map { it.normalized() }.distinct(),
-    )
+    /** 实际生效的语言 ID。 */
+    val resolvedLanguageId: String
+        get() = activeLanguageId?.takeIf { it.isNotBlank() } ?: language.name
+
+    /** 当前选中的自定义语言；内置语言或目标已被删除时返回 null。 */
+    fun activeCustomLanguage(): CustomLanguage? =
+        customLanguages.firstOrNull { it.id == resolvedLanguageId }
+
+    fun normalized(): Settings {
+        val safeCustomLanguages = customLanguages
+            .map { it.normalized() }
+            .filter { language ->
+                language.id.isNotBlank() &&
+                    language.name.isNotBlank() &&
+                    language.id != Language.ZH.name &&
+                    language.id != Language.EN.name
+            }
+            .distinctBy { it.id }
+        val activeCustom = safeCustomLanguages.firstOrNull { it.id == activeLanguageId }
+        val safeActiveId = activeLanguageId?.takeIf { id ->
+            id == Language.ZH.name || id == Language.EN.name || activeCustom != null
+        }
+        val safeLanguage = when (safeActiveId) {
+            Language.ZH.name -> Language.ZH
+            Language.EN.name -> Language.EN
+            else -> activeCustom?.base ?: language
+        }
+        return copy(
+            volume = volume.coerceIn(0f, 1f),
+            videoSpeed = VideoPlaybackSpeed.normalize(videoSpeed),
+            colorFill = colorFill.normalized(),
+            // 去重后每份色彩只留一条，避免同一份色彩在「我的」里重复出现
+            savedColors = savedColors.map { it.normalized() }.distinct(),
+            language = safeLanguage,
+            activeLanguageId = safeActiveId,
+            customLanguages = safeCustomLanguages,
+        )
+    }
 }

@@ -97,10 +97,27 @@ data class ColorFill(
     val colors: List<Rgb> = DEFAULT_COLORS,
     val angle: Float = 90f,
     val steps: Int = 4,
+    /**
+     * 每个颜色在渐变轴上的位置（0..1，与 [colors] 一一对应且非递减）。
+     * 空列表表示均分；旧数据没有这个字段时也按均分处理。
+     */
+    val stops: List<Float> = emptyList(),
 ) {
     /** 实际参与绘制的颜色数量，纯色只使用第一个。 */
     val wellCount: Int
         get() = if (kind == ColorKind.SOLID) 1 else colors.size
+
+    /** 实际参与绘制的色点位置：没有自定义时按颜色数量均分。 */
+    fun stopPositions(): List<Float> = if (hasCustomStops()) stops else evenStops(colors.size)
+
+    /** 第 [index] 个颜色在渐变轴上的位置。 */
+    fun stopAt(index: Int): Float = stopPositions().getOrElse(index) { 0f }
+
+    /** 自定义位置必须与颜色一一对应、在 0..1 之间且不倒退。 */
+    private fun hasCustomStops(): Boolean =
+        stops.size == colors.size &&
+            stops.all { it in 0f..1f } &&
+            stops.zipWithNext().all { (previous, next) -> previous <= next }
 
     /** 顶部卡片上的一行摘要，例如「色阶 · 3 色 · 6 阶」。 */
     fun summary(): String = when (kind) {
@@ -128,6 +145,7 @@ data class ColorFill(
         // 色阶的阶数不能少于颜色数量，加色时自动抬到新数量
         return copy(
             colors = next,
+            stops = if (hasCustomStops()) stops + stops.last() else emptyList(),
             steps = if (kind == ColorKind.STEPS) maxOf(steps, next.size) else steps,
         )
     }
@@ -135,7 +153,30 @@ data class ColorFill(
     fun removingColor(index: Int): ColorFill {
         if (!canRemoveColor() || index !in colors.indices) return this
         val next = colors.toMutableList().apply { removeAt(index) }
-        return copy(colors = next)
+        return copy(
+            colors = next,
+            stops = if (hasCustomStops()) stops.filterIndexed { i, _ -> i != index } else emptyList(),
+        )
+    }
+
+    /**
+     * 把第 [index] 个颜色在渐变轴上的位置拖到 [position]。
+     *
+     * 位置越过相邻色点时按新位置重排颜色，[ColorStopMove.index] 是重排后的下标：
+     * 拖动中的颜色始终跟着指针，不会卡在邻居旁边。
+     */
+    fun moveStop(index: Int, position: Float): ColorStopMove {
+        if (kind == ColorKind.SOLID || index !in colors.indices) return ColorStopMove(this, index)
+        val positions = stopPositions().toMutableList()
+        positions[index] = position.coerceIn(0f, 1f)
+        val order = colors.indices.sortedBy { positions[it] }
+        return ColorStopMove(
+            fill = copy(
+                colors = order.map { colors[it] },
+                stops = order.map { positions[it] },
+            ),
+            index = order.indexOf(index),
+        )
     }
 
     /** 把旧数据或连续操作后的状态收拢到合法范围。 */
@@ -145,7 +186,7 @@ data class ColorFill(
         val minSteps = if (kind == ColorKind.STEPS) colors.size.coerceIn(MIN_STEPS, MAX_STEPS) else MIN_STEPS
         val safeSteps = steps.coerceIn(minSteps, MAX_STEPS)
         // 已经合法时直接返回自己：拖动滑杆时每次取色都要归一化，省掉一次颜色列表拷贝
-        if (safeAngle.toFloat() == angle && safeSteps == steps && colorsAreValid()) return this
+        if (safeAngle.toFloat() == angle && safeSteps == steps && colorsAreValid() && stopsAreValid()) return this
         val safeColors = colors
             .map { it.normalized() }
             .take(MAX_COLORS)
@@ -155,10 +196,21 @@ data class ColorFill(
             // 渐变至少两个颜色；只有一个时复制一份，效果仍是纯色但不越界
             while (safeColors.size < 2) safeColors += safeColors.last()
         }
+        var previous = 0f
+        val safeStops = if (stops.size != safeColors.size) {
+            emptyList()
+        } else {
+            stops.map { value ->
+                val safe = value.coerceIn(0f, 1f).coerceAtLeast(previous)
+                previous = safe
+                safe
+            }
+        }
         return copy(
             colors = safeColors,
             angle = safeAngle.toFloat(),
             steps = safeSteps,
+            stops = safeStops,
         )
     }
 
@@ -168,15 +220,26 @@ data class ColorFill(
         return colors.all { it.r in 0f..1f && it.g in 0f..1f && it.b in 0f..1f }
     }
 
-    /** 在渐变轴上按位置 t 取色，多个颜色之间线性插值。 */
+    private fun stopsAreValid(): Boolean = stops.isEmpty() || hasCustomStops()
+
+    /** 在渐变轴上按位置 t 取色，多个颜色之间按各自位置线性插值。 */
     fun sample(t: Float): Rgb {
         if (colors.isEmpty()) return Rgb.White
         if (colors.size == 1) return colors[0]
-        val span = (colors.size - 1).toFloat()
-        val position = t.coerceIn(0f, 1f) * span
-        val index = position.toInt().coerceIn(0, colors.size - 2)
-        val local = (position - index).coerceIn(0f, 1f)
-        return colors[index].mix(colors[index + 1], local)
+        val positions = stopPositions()
+        val clamped = t.coerceIn(0f, 1f)
+        // 第一个色点之前 / 最后一个色点之后是纯色区间
+        if (clamped <= positions.first()) return colors.first()
+        if (clamped >= positions.last()) return colors.last()
+        for (index in 0 until colors.size - 1) {
+            val start = positions[index]
+            val end = positions[index + 1]
+            if (clamped <= end) {
+                if (end <= start) return colors[index + 1]
+                return colors[index].mix(colors[index + 1], (clamped - start) / (end - start))
+            }
+        }
+        return colors.last()
     }
 
     /** 色阶段颜色：均分后取每段正中间的颜色。 */
@@ -196,6 +259,10 @@ data class ColorFill(
          */
         val DIRECTIONS: List<Float> = listOf(0f, 45f, 90f, 135f, 180f, 225f, 270f, 315f)
 
+        /** 没有自定义色点时的均分位置：n 个颜色均匀铺满 0..1。 */
+        private fun evenStops(count: Int): List<Float> =
+            if (count <= 1) listOf(0f) else List(count) { index -> index / (count - 1f) }
+
         val DEFAULT_COLORS = listOf(
             Rgb(1.0f, 0.77f, 0.42f),
             Rgb(0.06f, 0.09f, 0.16f),
@@ -209,6 +276,12 @@ data class ColorFill(
         )
     }
 }
+
+/** [ColorFill.moveStop] 的结果：重排后的填充与被拖动颜色在新顺序里的下标。 */
+data class ColorStopMove(
+    val fill: ColorFill,
+    val index: Int,
+)
 
 /** 渐变端点的归一化坐标（0..1），供 Compose 与 Java2D 共用。 */
 data class GradientPoint(val x: Float, val y: Float)

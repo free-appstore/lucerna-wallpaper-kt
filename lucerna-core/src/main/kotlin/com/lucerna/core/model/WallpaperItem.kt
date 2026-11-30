@@ -23,8 +23,8 @@ enum class WallpaperType {
 /**
  * 导入到 Lucerna 图库的一条壁纸。
  *
- * [path] 指向图库目录里的副本，[thumbnail] 是导入时生成的缩略图，
- * 视频没有缩略图时界面会显示占位卡片。
+ * [path] 指向图库目录里的副本，[thumbnail] 是缩略图文件。
+ * 视频的 [thumbnailFrameMs] 记录缩略图取自哪个时间点，下次不需要重新扫描黑帧。
  */
 @Serializable
 data class WallpaperItem(
@@ -36,6 +36,8 @@ data class WallpaperItem(
     val width: Int? = null,
     val height: Int? = null,
     val thumbnail: String? = null,
+    /** 视频缩略图对应的时间点（毫秒）；图片为 null。 */
+    val thumbnailFrameMs: Long? = null,
     val durationSeconds: Int? = null,
 ) {
     val file: File get() = File(path)

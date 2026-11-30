@@ -1,9 +1,9 @@
 package com.lucerna.app
 
+import com.lucerna.core.media.MediaFormats
 import com.lucerna.core.model.WallpaperItem
 import com.lucerna.core.model.WallpaperType
 import java.io.File
-import javax.imageio.ImageIO
 
 /** 视频尺寸未知时先用 16:9 占位，等播放器回报后再调整预览窗口。 */
 internal val FallbackMediaSize = 16 to 9
@@ -24,16 +24,4 @@ internal fun WallpaperItem.mediaSizeForPreview(): Pair<Int, Int>? {
 }
 
 /** 只读图片文件头里的像素尺寸；读不出来返回 null。 */
-internal fun imageFileSize(file: File): Pair<Int, Int>? = runCatching {
-    ImageIO.createImageInputStream(file)?.use { stream ->
-        val reader = ImageIO.getImageReaders(stream).asSequence().firstOrNull() ?: return@use null
-        try {
-            reader.input = stream
-            val width = reader.getWidth(0)
-            val height = reader.getHeight(0)
-            if (width > 0 && height > 0) width to height else null
-        } finally {
-            reader.dispose()
-        }
-    }
-}.getOrNull()
+internal fun imageFileSize(file: File): Pair<Int, Int>? = MediaFormats.imageSize(file)

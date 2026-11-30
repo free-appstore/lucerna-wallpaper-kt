@@ -70,4 +70,15 @@ class ZoomAnchorTest {
 
     private fun screenY(content: Float, zoom: Float, pan: Float): Float =
         center.y + pan + zoom * (content - center.y)
+
+    @Test
+    fun `加减号从任意连续缩放跳到相邻固定档位`() {
+        assertEquals(4f, nextZoomLevel(3.3f))
+        assertEquals(3f, previousZoomLevel(3.3f))
+        assertEquals(1.5f, nextZoomLevel(1.2f))
+        assertEquals(1f, previousZoomLevel(1.2f))
+        assertEquals(8f, nextZoomLevel(7.8f))
+        assertEquals(6f, previousZoomLevel(7.8f))
+    }
 }
+

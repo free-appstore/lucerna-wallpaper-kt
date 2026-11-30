@@ -56,4 +56,17 @@ class PreviewSessionTest {
 
         assertEquals(TransformOrigin.Center, session.transformOrigin())
     }
+
+    @Test
+    fun `多条目预览按 index 取当前条目`() {
+        val second = item.copy(id = "second", name = "second")
+        val session = PreviewSession(
+            items = listOf(item, second),
+            index = 1,
+            bounds = Rectangle(0, 0, 200, 100),
+            anchor = null,
+        )
+
+        assertEquals("second", session.item.id)
+    }
 }

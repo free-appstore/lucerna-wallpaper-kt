@@ -4,13 +4,10 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.*
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.drawscope.scale
@@ -165,6 +162,32 @@ fun PlayGlyph(
     }
 }
 
+/** 暂停双竖条。 */
+@Composable
+fun PauseGlyph(
+    modifier: Modifier = Modifier,
+    color: Color = Color.White,
+) {
+    Canvas(modifier.size(12.dp)) {
+        val barWidth = size.width * 0.26f
+        val gap = size.width * 0.18f
+        val top = size.height * 0.12f
+        val barHeight = size.height * 0.76f
+        drawRoundRect(
+            color = color,
+            topLeft = Offset(size.width * 0.5f - gap / 2f - barWidth, top),
+            size = Size(barWidth, barHeight),
+            cornerRadius = CornerRadius(barWidth * 0.3f),
+        )
+        drawRoundRect(
+            color = color,
+            topLeft = Offset(size.width * 0.5f + gap / 2f, top),
+            size = Size(barWidth, barHeight),
+            cornerRadius = CornerRadius(barWidth * 0.3f),
+        )
+    }
+}
+
 /** 文件夹图标。 */
 @Composable
 fun FolderGlyph(
@@ -198,7 +221,7 @@ fun PhotoGlyph(
             color = color,
             topLeft = Offset(size.width * 0.08f, size.height * 0.16f),
             size = Size(size.width * 0.84f, size.height * 0.68f),
-            cornerRadius = androidx.compose.ui.geometry.CornerRadius(size.width * 0.12f),
+            cornerRadius = CornerRadius(size.width * 0.12f),
             style = Stroke(width = size.width * 0.09f),
         )
         drawCircle(color, radius = size.width * 0.09f, center = Offset(size.width * 0.34f, size.height * 0.38f))
@@ -224,7 +247,7 @@ fun VideoGlyph(
             color = color,
             topLeft = Offset(size.width * 0.06f, size.height * 0.22f),
             size = Size(size.width * 0.62f, size.height * 0.56f),
-            cornerRadius = androidx.compose.ui.geometry.CornerRadius(size.width * 0.1f),
+            cornerRadius = CornerRadius(size.width * 0.1f),
             style = Stroke(width = size.width * 0.09f),
         )
         val path = Path().apply {
@@ -294,11 +317,38 @@ fun CheckGlyph(
     }
 }
 
+/** 侧栏：圆角矩形里一条竖线，表示左侧缩略图列表的显示状态。 */
+@Composable
+fun SidebarGlyph(
+    modifier: Modifier = Modifier,
+    color: Color = LucernaColors.TextSecondary,
+) {
+    Canvas(modifier.size(13.dp)) {
+        val s = size.minDimension
+        val inset = s * 0.12f
+        val stroke = s * 0.1f
+        val radius = CornerRadius(s * 0.16f)
+        drawRoundRect(
+            color = color,
+            topLeft = Offset(inset, inset),
+            size = Size(s - inset * 2f, s - inset * 2f),
+            cornerRadius = radius,
+            style = Stroke(width = stroke),
+        )
+        drawLine(
+            color = color,
+            start = Offset(s * 0.42f, inset + stroke / 2f),
+            end = Offset(s * 0.42f, s - inset - stroke / 2f),
+            strokeWidth = stroke,
+        )
+    }
+}
+
 /** Material refresh 图标的路径（24 单位画布，墨迹大致在 4..20）。 */
 private const val RefreshPathData =
     "M17.65 6.35C16.2 4.9 14.21 4 12 4c-4.42 0-7.99 3.58-8 8s3.58 8 8 8" +
-        "c3.73 0 6.84-2.55 7.73-6h-2.08c-.82 2.33-3.04 4-5.65 4-3.31 0-6-2.69-6-6" +
-        "s2.69-6 6-6c1.66 0 3.14.69 4.22 1.78L13 11h7V4l-2.35 2.35z"
+            "c3.73 0 6.84-2.55 7.73-6h-2.08c-.82 2.33-3.04 4-5.65 4-3.31 0-6-2.69-6-6" +
+            "s2.69-6 6-6c1.66 0 3.14.69 4.22 1.78L13 11h7V4l-2.35 2.35z"
 
 private val RefreshPath: Path by lazy {
     PathParser().parsePathString(RefreshPathData).toPath()
@@ -319,5 +369,58 @@ fun RefreshGlyph(
                 drawPath(RefreshPath, color)
             }
         }
+    }
+}
+
+/** 向右的箭头，用在「进入下一级」的设置行。 */
+@Composable
+fun ChevronRightGlyph(
+    modifier: Modifier = Modifier,
+    color: Color = LucernaColors.TextSecondary,
+) {
+    Canvas(modifier.size(12.dp)) {
+        val w = size.width
+        drawLine(color, Offset(w * 0.36f, w * 0.18f), Offset(w * 0.7f, w * 0.5f), strokeWidth = w * 0.12f, cap = StrokeCap.Round)
+        drawLine(color, Offset(w * 0.7f, w * 0.5f), Offset(w * 0.36f, w * 0.82f), strokeWidth = w * 0.12f, cap = StrokeCap.Round)
+    }
+}
+
+/** 向左的箭头，用语言子页面的返回按钮。 */
+@Composable
+fun ChevronLeftGlyph(
+    modifier: Modifier = Modifier,
+    color: Color = LucernaColors.TextSecondary,
+) {
+    Canvas(modifier.size(12.dp)) {
+        val w = size.width
+        drawLine(color, Offset(w * 0.64f, w * 0.18f), Offset(w * 0.3f, w * 0.5f), strokeWidth = w * 0.12f, cap = StrokeCap.Round)
+        drawLine(color, Offset(w * 0.3f, w * 0.5f), Offset(w * 0.64f, w * 0.82f), strokeWidth = w * 0.12f, cap = StrokeCap.Round)
+    }
+}
+
+/** 铅笔，用在自定义语言行的编辑按钮。 */
+@Composable
+fun EditGlyph(
+    modifier: Modifier = Modifier,
+    color: Color = LucernaColors.TextSecondary,
+) {
+    Canvas(modifier.size(13.dp)) {
+        val w = size.width
+        val path = Path().apply {
+            moveTo(w * 0.16f, w * 0.84f)
+            lineTo(w * 0.28f, w * 0.54f)
+            lineTo(w * 0.68f, w * 0.14f)
+            lineTo(w * 0.86f, w * 0.32f)
+            lineTo(w * 0.46f, w * 0.72f)
+            close()
+        }
+        drawPath(path, color, style = Stroke(width = w * 0.09f, join = StrokeJoin.Round))
+        drawLine(
+            color,
+            Offset(w * 0.28f, w * 0.54f),
+            Offset(w * 0.46f, w * 0.72f),
+            strokeWidth = w * 0.09f,
+            cap = StrokeCap.Round,
+        )
     }
 }
