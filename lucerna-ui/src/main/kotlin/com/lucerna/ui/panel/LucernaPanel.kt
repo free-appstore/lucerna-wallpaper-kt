@@ -82,6 +82,8 @@ private fun PanelBody(
             TabBar(
                 current = state.tab,
                 onSelect = state::selectTab,
+                // 正在编辑保存的色彩：其它分页禁用，必须先「取消」或「修改」
+                locked = state.colorEdit != null,
             )
             Spacer(Modifier.height(16.dp))
             // 页面内容距面板左右各 16dp，底部同样由外面的 16dp 承担
@@ -154,6 +156,7 @@ private fun PanelHeader(
 private fun TabBar(
     current: PanelTab,
     onSelect: (PanelTab) -> Unit,
+    locked: Boolean = false,
 ) {
     val tabs = PanelTab.entries
     val strings = LocalStrings.current
@@ -192,12 +195,14 @@ private fun TabBar(
                 horizontalArrangement = Arrangement.spacedBy(spacing),
             ) {
                 tabs.forEachIndexed { index, tab ->
+                    // 锁定时只保留当前分页可点：其它三项是禁用态，不能离开编辑页
+                    val enabled = !locked || tab == current
                     Box(
                         modifier = Modifier
                             .weight(1f)
                             .fillMaxHeight()
                             .clip(RoundedCornerShape(7.dp))
-                            .clickable { onSelect(tab) },
+                            .clickable(enabled = enabled) { onSelect(tab) },
                         contentAlignment = Alignment.Center,
                     ) {
                         // 文字颜色跟着滑块走：进入黄色滑块时渐变成深色，离开后回到浅色
@@ -206,7 +211,12 @@ private fun TabBar(
                             text = strings.tabLabel(tab),
                             fontSize = 12.sp,
                             fontWeight = if (tab == current) FontWeight.SemiBold else FontWeight.Normal,
-                            color = lerp(LucernaColors.TextSecondary, selectedInk, 1f - distance),
+                            color = if (enabled) {
+                                lerp(LucernaColors.TextSecondary, selectedInk, 1f - distance)
+                            } else {
+                                // 禁用态比未选中更淡，明确表示现在不能切过去
+                                LucernaColors.TextTertiary
+                            },
                         )
                     }
                 }

@@ -553,7 +553,7 @@ internal class MacWallpaperLayer {
                 isAutoRequestFocus = false
                 background = Color(0, 0, 0, 0)
                 layout = BorderLayout()
-                setBounds(screen)
+                bounds = screen
             }
             val canvas: WallpaperCanvas?
             val video: Boolean

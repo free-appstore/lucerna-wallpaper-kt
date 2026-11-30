@@ -4,18 +4,15 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.text.BasicText
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withTimeoutOrNull
 import org.openani.mediamp.MediampPlayer
@@ -88,6 +85,11 @@ fun VideoSurface(
     ) {
         // 直接把本地路径交给 mpv：不再经过 file: URI，路径里的空格 / 特殊字符不会被转义成 %20
         runCatching { player.playUri(path) }
+            .onFailure {
+                if (it is CancellationException) {
+                    ensureActive()
+                }
+            }
     }
 
     // 视频宽高要等播放器解析完媒体信息才知道：读到后回报一次，预览窗口据此调整窗口比例
@@ -113,7 +115,7 @@ fun VideoSurface(
 
     // 预览按原始比例完整显示
     LaunchedEffect(player) {
-        val aspect = runCatching { player.features.get(VideoAspectRatio.Key) }.getOrNull()
+        val aspect = runCatching { player.features[VideoAspectRatio.Key] }.getOrNull()
         runCatching { aspect?.setMode(AspectRatioMode.FIT) }
     }
 
@@ -172,7 +174,7 @@ private fun VideoUnavailable(
 
 /** MediaMP 的音量范围由后端决定（mpv 为 0..100），这里把 0..1 映射过去。 */
 private fun applyAudio(player: MediampPlayer, muted: Boolean, volume: Float) {
-    val audio = runCatching { player.features.get(AudioLevelController.Key) }.getOrNull() ?: return
+    val audio = runCatching { player.features[AudioLevelController.Key] }.getOrNull() ?: return
     val safeVolume = volume.coerceIn(0f, 1f)
     audio.setMute(muted)
     audio.setVolume(safeVolume * audio.maxVolume)

@@ -121,6 +121,8 @@ internal object MacFullscreenDetector {
     /** 覆盖整块屏幕的第三方窗口；已排除本进程与系统 UI。 */
     private fun coveringWindows(): List<Rectangle> {
         val windows = windowList()
+        // 同一个 App 往往有好几个窗口：一次巡检里按 PID 复用进程查询结果
+        val systemProcessCache = HashMap<Long, Boolean>()
         return windows.mapNotNull { window ->
             val pid = (window.objectForKey("kCGWindowOwnerPID") as? NSNumber)?.longValue()
                 ?: return@mapNotNull null
@@ -129,7 +131,7 @@ internal object MacFullscreenDetector {
                 ?: return@mapNotNull null
             if (layer > MAX_WINDOW_LAYER) return@mapNotNull null
             val owner = (window.objectForKey("kCGWindowOwnerName") as? NSString)?.content.orEmpty()
-            if (owner.startsWith("com.apple") || isSystemProcess(pid)) return@mapNotNull null
+            if (owner.startsWith("com.apple") || isSystemProcess(pid, systemProcessCache)) return@mapNotNull null
             val bounds = window.objectForKey("kCGWindowBounds") as? NSDictionary
                 ?: return@mapNotNull null
             bounds.toRectangle() ?: return@mapNotNull null
@@ -188,13 +190,22 @@ internal object MacFullscreenDetector {
         }
     }.getOrElse { emptyList() }
 
-    /** 系统进程（菜单栏、Dock、窗口服务…）的窗口会盖住整屏，但不是「全屏 app」。 */
-    private fun isSystemProcess(pid: Long): Boolean = runCatching {
-        val command = ProcessHandle.of(pid)
-            .map { it.info().command().orElse("") }
-            .orElse("")
-        command.isNotEmpty() && SYSTEM_PATHS.any { command.startsWith(it) }
-    }.getOrElse { false }
+    /**
+     * 系统进程（菜单栏、Dock、窗口服务…）的窗口会盖住整屏，但不是「全屏 app」。
+     *
+     * [cache] 由一次巡检调用方提供，同一个 PID 只查一次系统进程表；
+     * 查询失败（拿不到可执行文件路径）时按「不是系统进程」处理且不写缓存，下次巡检再查。
+     */
+    private fun isSystemProcess(pid: Long, cache: MutableMap<Long, Boolean>): Boolean {
+        cache[pid]?.let { return it }
+        val command = runCatching {
+            ProcessHandle.of(pid).map { it.info().command().orElse("") }.orElse("")
+        }.getOrNull()
+        if (command.isNullOrEmpty()) return false
+        val system = SYSTEM_PATHS.any { command.startsWith(it) }
+        cache[pid] = system
+        return system
+    }
 
     private fun NSDictionary.toRectangle(): Rectangle? {
         val x = number("X") ?: return null

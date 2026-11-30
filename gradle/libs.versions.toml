@@ -3,7 +3,7 @@ androidx-lifecycle = "2.11.0"
 coil3 = "3.6.3"
 compose-material3 = "1.12.0-alpha03"
 compose-multiplatform = "1.12.2"
-dd-plist = "1.27"
+dd-plist = "1.31"
 jna = "5.19.1"
 junit = "4.13.2"
 kotlin = "2.4.21"
@@ -12,7 +12,6 @@ kotlinx-serialization = "1.13.0"
 mediamp = "0.5.3"
 room3 = "3.0.3"
 sqlite = "2.7.1"
-# Room 3 只提供 KSP 处理器；版本与 Kotlin 解耦（KSP2）
 ksp = "2.3.14"
 
 [libraries]
@@ -46,6 +45,14 @@ sqlite-bundled = { group = "androidx.sqlite", name = "sqlite-bundled", version.r
 jna = { group = "net.java.dev.jna", name = "jna", version.ref = "jna" }
 jna-platform = { group = "net.java.dev.jna", name = "jna-platform", version.ref = "jna" }
 dd-plist = { group = "com.googlecode.plist", name = "dd-plist", version.ref = "dd-plist" }
+
+[plugins]
+compose-multiplatform = { id = "org.jetbrains.compose", version.ref = "compose-multiplatform" }
+compose-compiler = { id = "org.jetbrains.kotlin.plugin.compose", version.ref = "kotlin" }
+kotlin-jvm = { id = "org.jetbrains.kotlin.jvm", version.ref = "kotlin" }
+kotlin-serialization = { id = "org.jetbrains.kotlin.plugin.serialization", version.ref = "kotlin" }
+ksp = { id = "com.google.devtools.ksp", version.ref = "ksp" }
+room3 = { id = "androidx.room3", version.ref = "room3" }
 
 [bundles]
 lucerna-core = [
@@ -94,11 +101,3 @@ lucerna-test = [
 lucerna-ui-test = [
     "compose-ui-test-junit4"
 ]
-
-[plugins]
-compose-multiplatform = { id = "org.jetbrains.compose", version.ref = "compose-multiplatform" }
-compose-compiler = { id = "org.jetbrains.kotlin.plugin.compose", version.ref = "kotlin" }
-kotlin-jvm = { id = "org.jetbrains.kotlin.jvm", version.ref = "kotlin" }
-kotlin-serialization = { id = "org.jetbrains.kotlin.plugin.serialization", version.ref = "kotlin" }
-ksp = { id = "com.google.devtools.ksp", version.ref = "ksp" }
-room3 = { id = "androidx.room3", version.ref = "room3" }

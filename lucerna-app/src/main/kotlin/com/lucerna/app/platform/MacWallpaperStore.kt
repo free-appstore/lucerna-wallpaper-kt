@@ -1,19 +1,16 @@
 package com.lucerna.app.platform
 
-import com.dd.plist.BinaryPropertyListWriter
-import com.dd.plist.NSArray
-import com.dd.plist.NSData
-import com.dd.plist.NSDate
-import com.dd.plist.NSDictionary
-import com.dd.plist.NSObject
-import com.dd.plist.NSString
-import com.dd.plist.PropertyListParser
+import com.dd.plist.*
+import com.lucerna.app.platform.MacWallpaperStore.MAX_SYNC_ATTEMPTS
 import com.lucerna.core.platform.DesktopOs
 import java.io.File
 import java.net.URI
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
-import java.util.Date
+import java.util.*
+import kotlin.time.Clock
+import kotlin.time.Duration
+import kotlin.time.Duration.Companion.seconds
 
 /**
  * macOS 壁纸库（`com.apple.wallpaper/Store/Index.plist`）。
@@ -33,7 +30,7 @@ internal object MacWallpaperStore {
     private const val NULL_VALUE = $$"$null"
 
     private const val MAX_SYNC_ATTEMPTS = 3
-    private const val AGENT_RESTART_TIMEOUT_MS = 5000L
+    private val AGENT_RESTART_TIMEOUT = 5.seconds
     private const val AGENT_SETTLE_MS = 700L
 
     private val storeDir: File
@@ -122,8 +119,8 @@ internal object MacWallpaperStore {
         var changed = 0
         entries.forEach { entry ->
             if (entry.applyImage(data)) changed++
-            entry.desktop.put("LastSet", now)
-            entry.desktop.put("LastUse", now)
+            entry.desktop["LastSet"] = now
+            entry.desktop["LastUse"] = now
         }
         return PatchReport(changed, entries.size)
     }
@@ -225,7 +222,7 @@ internal object MacWallpaperStore {
         fun applyImage(data: NSData): Boolean {
             val choices = content.objectForKey("Choices") as? NSArray
             if (choices == null) {
-                content.put("Choices", NSArray(imageChoice(data)))
+                content["Choices"] = NSArray(imageChoice(data))
                 resetOptions()
                 return true
             }
@@ -237,13 +234,13 @@ internal object MacWallpaperStore {
                 hasImageChoice = true
                 val existing = (choice.objectForKey("Configuration") as? NSData)?.bytes()
                 if (existing == null || !existing.contentEquals(data.bytes())) {
-                    choice.put("Configuration", data)
+                    choice["Configuration"] = data
                     changed = true
                 }
             }
             // 这个桌面用的是动态壁纸 / 纯色等其它 provider，整体换成图片选择项
             if (!hasImageChoice) {
-                content.put("Choices", NSArray(imageChoice(data)))
+                content["Choices"] = NSArray(imageChoice(data))
                 resetOptions()
                 return true
             }
@@ -262,8 +259,8 @@ internal object MacWallpaperStore {
 
         /** 换成图片后，旧的动态壁纸选项与轮播设置必须清掉，否则壁纸服务解析会出错。 */
         private fun resetOptions() {
-            content.put("EncodedOptionValues", NSString(NULL_VALUE))
-            content.put("Shuffle", NSString(NULL_VALUE))
+            content["EncodedOptionValues"] = NSString(NULL_VALUE)
+            content["Shuffle"] = NSString(NULL_VALUE)
         }
     }
 
@@ -350,7 +347,7 @@ internal object MacWallpaperStore {
     }
 
     private fun waitForNewAgent(before: String?): Boolean =
-        waitUntil(AGENT_RESTART_TIMEOUT_MS) {
+        waitUntil(AGENT_RESTART_TIMEOUT) {
             val pid = agentPid()
             pid != null && pid != before
         }
@@ -368,10 +365,10 @@ internal object MacWallpaperStore {
             ?.takeIf { it.isNotEmpty() }
     }.getOrNull()
 
-    private fun waitUntil(timeoutMs: Long, condition: () -> Boolean): Boolean {
-        val deadline = System.currentTimeMillis() + timeoutMs
-        while (System.currentTimeMillis() < deadline) {
-            if (condition()) return true
+    private fun waitUntil(timeout: Duration, condition: () -> Boolean): Boolean {
+        val deadline = Clock.System.now() + timeout
+        while (Clock.System.now() < deadline) {
+            if (condition()) return false
             Thread.sleep(100)
         }
         return condition()

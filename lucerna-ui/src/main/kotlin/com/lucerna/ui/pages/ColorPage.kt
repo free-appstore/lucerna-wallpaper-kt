@@ -53,7 +53,7 @@ import kotlin.time.Duration.Companion.milliseconds
 /** 颜色卡标题行的高度：右侧的色值输入框与进制切换都是 24dp。 */
 private val CardHeaderHeight = 24.dp
 
-/** 方向 / 阶数一行的高度：够放 22dp 的九宫格，从颜色卡手里让出高度。 */
+/** 方向 / 阶数一行的高度：三行 30dp 的九宫格正好放得下，从颜色卡手里让出高度。 */
 private val BottomRowHeight = 114.dp
 
 /** 色彩页各区块之间的统一间距（预览 / 类型 / 编辑卡 / 方向行 / 按钮）：页内元素间距 8dp。 */
@@ -121,20 +121,37 @@ fun ColorPage(
             modifier = Modifier.fillMaxWidth().height(38.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            RefreshButton(
-                onClick = {
-                    // 只换编辑区里的配色，不改壁纸；要生效需再点右侧「添加并应用」
-                    val next = state.colorDraft.randomized()
-                    state.updateColorDraft(next)
-                    state.selectedColorIndex = 0
-                },
-            )
-            Spacer(Modifier.width(SectionGap))
-            PrimaryButton(
-                text = LocalStrings.current.addAndApply,
-                modifier = Modifier.weight(1f),
-                onClick = { state.addAndApplyColor(fill) },
-            )
+            val strings = LocalStrings.current
+            if (state.colorEdit != null) {
+                // 编辑已保存的色彩：只能取消或修改，不会新增条目
+                GhostButton(
+                    text = strings.cancel,
+                    modifier = Modifier.weight(1f),
+                    height = 38.dp,
+                    onClick = state::cancelColorEdit,
+                )
+                Spacer(Modifier.width(SectionGap))
+                PrimaryButton(
+                    text = strings.modify,
+                    modifier = Modifier.weight(1f),
+                    onClick = state::finishColorEdit,
+                )
+            } else {
+                RefreshButton(
+                    onClick = {
+                        // 只换编辑区里的配色，不改壁纸；要生效需再点右侧「添加并应用」
+                        val next = state.colorDraft.randomized()
+                        state.updateColorDraft(next)
+                        state.selectedColorIndex = 0
+                    },
+                )
+                Spacer(Modifier.width(SectionGap))
+                PrimaryButton(
+                    text = strings.addAndApply,
+                    modifier = Modifier.weight(1f),
+                    onClick = { state.addAndApplyColor(fill) },
+                )
+            }
         }
     }
 }
@@ -448,8 +465,14 @@ private fun HexColorInput(
                 .onFocusChanged { focus ->
                     focused = focus.isFocused
                     if (!focus.isFocused) {
-                        if (text.length == 6) Rgb.parseHex(text)?.let(onColor)
-                        else text = color.toHex().removePrefix("#")
+                        val current = color.toHex().removePrefix("#")
+                        // 输入框里的值本来就是当前颜色时不要再写回：打开颜色页的第一次
+                        // 失焦会把非 8 位精度的颜色按取整后的色值覆盖掉
+                        if (text.length == 6) {
+                            if (text != current) Rgb.parseHex(text)?.let(onColor)
+                        } else {
+                            text = current
+                        }
                     }
                 },
         )
@@ -516,11 +539,14 @@ private fun RgbChannelInput(
     }
 }
 
-/** 九宫格里的 8 个方向，中心留一个圆点；角度必须与 [ColorFill.DIRECTIONS] 一致。 */
-private val DirectionCells: List<Pair<String?, Float>> = listOf(
-    "↖" to 225f, "↑" to 270f, "↗" to 315f,
-    "←" to 180f, null to 0f, "→" to 0f,
-    "↙" to 135f, "↓" to 90f, "↘" to 45f,
+/**
+ * 九宫格里的 8 个方向，按 3×3 预先分行（中心留一个圆点）；
+ * 角度必须与 [ColorFill.DIRECTIONS] 一致。
+ */
+private val DirectionRows: List<List<Pair<String?, Float>>> = listOf(
+    listOf("↖" to 225f, "↑" to 270f, "↗" to 315f),
+    listOf("←" to 180f, null to 0f, "→" to 0f),
+    listOf("↙" to 135f, "↓" to 90f, "↘" to 45f),
 )
 
 /** 角度圆盘 + 读数 + 右侧 3x3 方向键；九宫格上下左右各留 10dp，与卡片等高。 */
@@ -562,7 +588,7 @@ private fun DirectionCard(
                 modifier = Modifier.align(Alignment.CenterEnd),
                 verticalArrangement = Arrangement.spacedBy(2.dp),
             ) {
-                DirectionCells.chunked(3).forEach { rowCells ->
+                DirectionRows.forEach { rowCells ->
                     Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
                         rowCells.forEach { (label, angle) ->
                             DirectionCell(
@@ -1329,7 +1355,7 @@ private fun AngleDial(
             start = center,
             end = tip,
             strokeWidth = 2.4f,
-            cap = androidx.compose.ui.graphics.StrokeCap.Round,
+            cap = StrokeCap.Round,
         )
         drawCircle(color = dialAccent, radius = radius * 0.13f, center = tip)
         drawCircle(color = dialCenter, radius = radius * 0.09f, center = center)

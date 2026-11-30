@@ -21,14 +21,6 @@ enum class ColorKind {
     @SerialName("steps")
     STEPS;
 
-    /** 界面上显示的短标签。 */
-    val label: String
-        get() = when (this) {
-            SOLID -> "纯色"
-            GRADIENT -> "渐变"
-            STEPS -> "色阶"
-        }
-
     /** 纯色没有方向，只有渐变与色阶需要方向角。 */
     val usesAngle: Boolean
         get() = this != SOLID
@@ -226,7 +218,11 @@ data class ColorFill(
     fun sample(t: Float): Rgb {
         if (colors.isEmpty()) return Rgb.White
         if (colors.size == 1) return colors[0]
-        val positions = stopPositions()
+        return sampleAt(stopPositions(), t)
+    }
+
+    /** [sample] 的实现；色点位置由调用方传入，批量取色时只计算一次。 */
+    private fun sampleAt(positions: List<Float>, t: Float): Rgb {
         val clamped = t.coerceIn(0f, 1f)
         // 第一个色点之前 / 最后一个色点之后是纯色区间
         if (clamped <= positions.first()) return colors.first()
@@ -245,7 +241,11 @@ data class ColorFill(
     /** 色阶段颜色：均分后取每段正中间的颜色。 */
     fun sampledSteps(): List<Rgb> {
         val count = steps.coerceIn(MIN_STEPS, MAX_STEPS)
-        return (0 until count).map { index -> sample((index + 0.5f) / count) }
+        if (colors.isEmpty()) return List(count) { Rgb.White }
+        if (colors.size == 1) return List(count) { colors[0] }
+        // 色点位置只算一次，逐段取色时不必每段都重建位置列表
+        val positions = stopPositions()
+        return List(count) { index -> sampleAt(positions, (index + 0.5f) / count) }
     }
 
     companion object {

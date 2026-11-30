@@ -38,6 +38,7 @@ import java.awt.Dimension
 import java.awt.event.WindowEvent
 import java.awt.event.WindowFocusListener
 import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
 
 private const val PANEL_WIDTH = 392
@@ -48,6 +49,9 @@ private const val PANEL_HEIGHT = 752
 /** 预览窗口展开 / 收起的动画时长。 */
 private const val PREVIEW_OPEN_MS = 200
 private const val PREVIEW_CLOSE_MS = 150
+
+/** 面板和预览都关着时，每隔这么久回收一次图片缓存与空闲堆。 */
+private val MEMORY_TRIM_INTERVAL_DURATION = 1.minutes
 
 fun main(args: Array<String>) {
     // 先设置再初始化 AWT：隐藏 Dock 图标；托盘使用彩色实心图标
@@ -497,6 +501,15 @@ fun main(args: Array<String>) {
                         }
                     }
                 }
+            }
+        }
+
+        // 常驻菜单栏的 App 会反复打开面板看图：
+        // 面板 / 预览都关着时定期清掉图片缓存并回收空闲堆（JVM 内存参数见 build.gradle.kts）
+        LaunchedEffect(Unit) {
+            while (true) {
+                delay(MEMORY_TRIM_INTERVAL_DURATION)
+                if (!panelVisible && previewSession == null) MemoryTrim.trim()
             }
         }
 

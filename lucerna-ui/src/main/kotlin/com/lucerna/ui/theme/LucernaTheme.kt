@@ -138,17 +138,11 @@ object LucernaColors {
     val Accent: Color
         @Composable @ReadOnlyComposable get() = LocalLucernaPalette.current.accent
 
-    val AccentDeep: Color
-        @Composable @ReadOnlyComposable get() = LocalLucernaPalette.current.accentDeep
-
     val AccentSoft: Color
         @Composable @ReadOnlyComposable get() = LocalLucernaPalette.current.accentSoft
 
     val PanelTop: Color
         @Composable @ReadOnlyComposable get() = LocalLucernaPalette.current.panelTop
-
-    val PanelBottom: Color
-        @Composable @ReadOnlyComposable get() = LocalLucernaPalette.current.panelBottom
 
     val Card: Color
         @Composable @ReadOnlyComposable get() = LocalLucernaPalette.current.card

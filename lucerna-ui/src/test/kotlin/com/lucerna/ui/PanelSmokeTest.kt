@@ -5,10 +5,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.doubleClick
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasScrollAction
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -18,6 +21,7 @@ import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performMouseInput
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.rightClick
 import androidx.compose.ui.test.swipeUp
 import androidx.compose.ui.test.performTextReplacement
@@ -583,11 +587,90 @@ class PanelSmokeTest {
         onNodeWithText("颜色 1").performClick()
         onNodeWithText("使用中").assertExists()
 
-        // 编辑会回到色彩页继续调色
-        state.editColor(ColorFill(kind = ColorKind.STEPS, steps = 6))
+        // 右键「编辑」会回到色彩页，并进入编辑模式
+        val saved = state.savedColors.single()
+        state.editColor(saved)
         assertEquals(PanelTab.COLOR, state.tab)
-        assertEquals(ColorKind.STEPS, state.colorDraft.kind)
-        assertEquals(6, state.colorDraft.steps)
+        assertEquals(saved, state.colorDraft)
+        assertNotNull(state.colorEdit)
+    }
+
+    @Test
+    fun `编辑保存的色彩时只能取消或修改且其它分页被锁住`() = runComposeUiTest {
+        val root = Files.createTempDirectory("lucerna-ui-color-edit").toFile()
+        val paths = AppPaths.at(root).also { it.ensure() }
+        val actions = RecordingActions()
+        val db = LucernaDb.inMemory()
+        val library = db.libraryStore
+        val state = LucernaState(paths, db.settingsStore, library, actions, Importer(paths, library))
+        val first = ColorFill(kind = ColorKind.SOLID, colors = listOf(Rgb(0.9f, 0.3f, 0.2f)))
+        val second = ColorFill(kind = ColorKind.GRADIENT, angle = 45f)
+        state.addAndApplyColor(first)
+        state.addAndApplyColor(second)
+        // 当前壁纸换回第一条：编辑第二条时不应重新应用壁纸
+        state.applyColor(first)
+        val appliedBefore = actions.appliedColors.toList()
+
+        setContent {
+            LucernaTheme {
+                LucernaPanel(
+                    state = state,
+                    modifier = Modifier.size(392.dp, 752.dp),
+                )
+            }
+        }
+
+        // 进入编辑前分页可以正常切换（用来对照下面的禁用态）
+        onNodeWithText("设置").assertIsEnabled()
+
+        state.editColor(second)
+        waitForIdle()
+        assertEquals(PanelTab.COLOR, state.tab)
+        assertNotNull(state.colorEdit)
+
+        // 底部只有一个「取消」和一个「修改」，没有随机配色 / 添加并应用
+        onNodeWithText("取消").assertExists()
+        onNodeWithText("修改").assertExists()
+        onNodeWithText("添加并应用").assertDoesNotExist()
+
+        // 其它三个分页是禁用态，点了也留在色彩页
+        onNodeWithText("我的").assertIsNotEnabled()
+        onNodeWithText("导入").assertIsNotEnabled()
+        onNodeWithText("设置").assertIsNotEnabled()
+        state.selectTab(PanelTab.MINE)
+        assertEquals(PanelTab.COLOR, state.tab)
+
+        // 取消：回到「我的」，保存列表与草稿都还原
+        onNodeWithText("取消").performClick()
+        waitForIdle()
+        assertEquals(PanelTab.MINE, state.tab)
+        assertEquals(listOf(second, first), state.savedColors)
+        assertEquals(first, state.settings.colorFill)
+        assertEquals(first, state.colorDraft)
+        assertEquals(appliedBefore, actions.appliedColors)
+
+        // 重新进入编辑并修改：原位替换，不新增；不是当前壁纸，不重新应用
+        val modifiedSecond = second.copy(angle = 180f).normalized()
+        state.editColor(second)
+        state.updateColorDraft(modifiedSecond)
+        waitForIdle()
+        onNodeWithText("修改").performClick()
+        waitForIdle()
+        assertEquals(PanelTab.MINE, state.tab)
+        assertEquals(listOf(modifiedSecond, first), state.savedColors)
+        assertEquals(appliedBefore, actions.appliedColors)
+
+        // 编辑当前壁纸：修改后同步更新色彩并重新应用到桌面
+        val modifiedFirst = first.copy(colors = listOf(Rgb(0.1f, 0.2f, 0.9f))).normalized()
+        state.editColor(first)
+        state.updateColorDraft(modifiedFirst)
+        waitForIdle()
+        onNodeWithText("修改").performClick()
+        waitForIdle()
+        assertEquals(PanelTab.MINE, state.tab)
+        assertEquals(listOf(modifiedSecond, modifiedFirst), state.savedColors)
+        assertEquals(modifiedFirst, state.settings.colorFill)
+        assertEquals(modifiedFirst, actions.appliedColors.last())
     }
 
     @Test
@@ -623,6 +706,8 @@ class PanelSmokeTest {
         assertEquals(2f, state.settings.videoSpeed)
         assertEquals(listOf(2f), actions.videoSpeeds)
 
+        // 存储分组在设置页底部，懒加载列表要先滚过去才会组合出来
+        onNode(hasScrollAction()).performScrollToNode(hasText("打开"))
         // 滚到底部时，最后一张卡片距面板底部也是 16dp（卡片自身内边距 12dp）。
         // 卡片最后一行里的「打开」按钮是该行最高的元素，底边正好压在卡片内容底边上。
         val lastOpen = onAllNodesWithText("打开")[1]

@@ -273,6 +273,7 @@ class MacWallpaperBackend : WallpaperBackend {
 }
 
 /** Windows：SystemParametersInfo 设置壁纸，并用注册表指定「填充」样式。 */
+@Suppress("FunctionName")
 class WindowsWallpaperBackend : WallpaperBackend {
     override val name = "Windows 桌面壁纸"
 

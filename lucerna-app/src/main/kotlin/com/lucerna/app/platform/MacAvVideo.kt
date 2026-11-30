@@ -6,6 +6,7 @@ import com.sun.jna.Pointer
 import com.sun.jna.Structure
 import java.awt.Window
 import java.io.File
+import java.util.concurrent.ConcurrentHashMap
 import kotlin.math.abs
 import kotlin.math.roundToLong
 
@@ -37,9 +38,26 @@ internal object MacAvVideo {
     /** AVPlayer 逐帧播放的上限；超过它就会降级成只显示 I 帧。 */
     private const val MAX_SMOOTH_RATE = 2f
 
-    private fun cls(name: String): Pointer = getClassFn.invokePointer(arrayOf(name))
+    /**
+     * 类与 selector 的指针在进程内不会变，缓存下来省掉每次发送消息的字符串转换；
+     * 类只在查到时缓存，避免框架还没加载时把空指针记下来。
+     */
+    private val classPointers = ConcurrentHashMap<String, Pointer>()
+    private val selectorPointers = ConcurrentHashMap<String, Pointer>()
 
-    private fun sel(name: String): Pointer = selFn.invokePointer(arrayOf(name))
+    private fun cls(name: String): Pointer {
+        classPointers[name]?.let { return it }
+        val pointer = getClassFn.invokePointer(arrayOf(name))
+        if (pointer != null && Pointer.nativeValue(pointer) != 0L) classPointers[name] = pointer
+        return pointer
+    }
+
+    private fun sel(name: String): Pointer {
+        selectorPointers[name]?.let { return it }
+        val pointer = selFn.invokePointer(arrayOf(name))
+        if (pointer != null && Pointer.nativeValue(pointer) != 0L) selectorPointers[name] = pointer
+        return pointer
+    }
 
     private fun send(receiver: Pointer, selector: String, vararg args: Any?): Pointer {
         val all = arrayOfNulls<Any?>(2 + args.size)
@@ -234,13 +252,12 @@ internal object MacAvVideo {
                 if (zero(view)) return@autorelease null
                 val layer = send(cls("AVPlayerLayer"), "playerLayerWithPlayer:", session.player)
                 if (zero(layer)) return@autorelease null
-                val layerPtr = layer
-                sendVoid(layerPtr, "setVideoGravity:", nsString("AVLayerVideoGravityResizeAspectFill"))
+                sendVoid(layer, "setVideoGravity:", nsString("AVLayerVideoGravityResizeAspectFill"))
                 val scale = runCatching { window.graphicsConfiguration.defaultTransform.scaleX }.getOrDefault(1.0)
-                sendVoid(layerPtr, "setContentsScale:", scale)
+                sendVoid(layer, "setContentsScale:", scale)
                 sendVoid(view, "setWantsLayer:", 1.toByte())
-                sendVoid(view, "setLayer:", layerPtr)
-                layerPtr
+                sendVoid(view, "setLayer:", layer)
+                layer
             }
         }
     }

@@ -169,8 +169,10 @@ fun ImportPage(
     // 常用位置在进程内不会变，避免每次重组都去 stat 一遍文件系统
     val roots = remember { FileBrowser.roots() }
     val strings = LocalStrings.current
-    // 列表里可以导入、也可以预览的文件，顺序与显示顺序一致
-    val previewableFiles = entries.filter { !it.isDirectory && it.type != null }
+    // 列表里可以导入、也可以预览的文件，顺序与显示顺序一致；
+    // 只有目录内容变化时才重新过滤，点选 / 悬停不会重复扫列表
+    val previewableFiles = remember(entries) { entries.filter { !it.isDirectory && it.type != null } }
+    val fileCount = remember(entries) { entries.count { !it.isDirectory } }
 
     LaunchedEffect(
         key1 = dir,
@@ -297,7 +299,7 @@ fun ImportPage(
             }
             Spacer(Modifier.weight(1f))
             Text(
-                text = strings.fileCount(entries.count { !it.isDirectory }),
+                text = strings.fileCount(fileCount),
                 fontSize = 9.5.sp,
                 color = LucernaColors.TextTertiary,
             )
@@ -373,7 +375,8 @@ fun ImportPage(
         }
         Spacer(Modifier.height(8.dp))
 
-        val importableFiles = previewableFiles.map { it.file }
+        // 「导入全部」用的文件列表跟着目录内容走，不必每次重组都重新映射一遍
+        val importableFiles = remember(previewableFiles) { previewableFiles.map { it.file } }
         // 三个按钮共用同一个宽度：等分时不会因为取整出现 1px 差；按钮之间 8dp
         BoxWithConstraints(Modifier.fillMaxWidth()) {
             val buttonWidth = (maxWidth - 8.dp * 2) / 3f

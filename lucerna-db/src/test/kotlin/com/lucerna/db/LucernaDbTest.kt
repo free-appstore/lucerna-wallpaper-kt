@@ -107,6 +107,26 @@ class LucernaDbTest {
     }
 
     @Test
+    fun `色彩列表不变时重复保存不会丢数据`() {
+        val db = LucernaDb.inMemory()
+        try {
+            val solid = ColorFill(kind = ColorKind.SOLID, colors = listOf(Rgb(0.2f, 0.4f, 0.8f)))
+            val steps = ColorFill(kind = ColorKind.STEPS, steps = 7)
+            val settings = Settings(volume = 0.35f, savedColors = listOf(solid, steps))
+
+            db.settingsStore.save(settings)
+            // 只改音量：色彩表没变，保存时走「跳过重写色彩表」的快捷路径
+            db.settingsStore.save(settings.copy(volume = 0.7f))
+
+            val loaded = db.settingsStore.load()
+            assertEquals(0.7f, loaded.volume)
+            assertEquals(listOf(solid, steps), loaded.savedColors)
+        } finally {
+            db.close()
+        }
+    }
+
+    @Test
     fun `重新打开数据库后数据仍在`() {
         val paths = tempPaths()
         LucernaDb.open(paths).use { db ->

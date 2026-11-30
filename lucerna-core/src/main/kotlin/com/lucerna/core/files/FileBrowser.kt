@@ -4,11 +4,11 @@ import com.lucerna.core.media.MediaFormats
 import com.lucerna.core.model.WallpaperType
 import java.io.File
 
-/** 导入页里的筛选条件。 */
-enum class ImportFilter(val label: String) {
-    ALL("全部"),
-    IMAGE("图片"),
-    VIDEO("视频"),
+/** 导入页里的筛选条件；标签由界面按当前语言决定。 */
+enum class ImportFilter {
+    ALL,
+    IMAGE,
+    VIDEO,
 }
 
 /** 导入页的常用位置；标签由界面按当前语言决定。 */
@@ -43,6 +43,8 @@ object FileBrowser {
 
     /** 目录里可能有几万个文件，按名字排序时不额外生成小写副本。 */
     private val NAME_ORDER = compareBy(String.CASE_INSENSITIVE_ORDER, File::getName)
+
+    private val SIZE_UNITS = listOf("KB", "MB", "GB", "TB")
 
     /** 列出目录内容：文件夹在前，文件按名称排序，最多返回 [limit] 项。 */
     fun list(dir: File, filter: ImportFilter, limit: Int = ENTRY_LIMIT): List<BrowserEntry> {
@@ -92,14 +94,13 @@ object FileBrowser {
     /** 人类可读的文件大小。 */
     fun humanSize(bytes: Long): String {
         if (bytes < 1024) return "$bytes B"
-        val units = listOf("KB", "MB", "GB", "TB")
         var value = bytes / 1024.0
         var index = 0
-        while (value >= 1024 && index < units.lastIndex) {
+        while (value >= 1024 && index < SIZE_UNITS.lastIndex) {
             value /= 1024
             index++
         }
-        return if (value >= 100) "${value.toInt()} ${units[index]}"
-        else String.format(java.util.Locale.US, "%.1f %s", value, units[index])
+        return if (value >= 100) "${value.toInt()} ${SIZE_UNITS[index]}"
+        else String.format(java.util.Locale.US, "%.1f %s", value, SIZE_UNITS[index])
     }
 }

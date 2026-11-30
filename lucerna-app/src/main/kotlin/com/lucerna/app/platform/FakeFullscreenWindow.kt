@@ -40,7 +40,7 @@ internal object FakeFullscreenWindow {
                     foreground = Color(0xF2, 0xF3, 0xF7)
                 },
             )
-            frame.setBounds(target)
+            frame.bounds = target
             frame.isVisible = true
             frame.isAlwaysOnTop = true
             frame.toFront()

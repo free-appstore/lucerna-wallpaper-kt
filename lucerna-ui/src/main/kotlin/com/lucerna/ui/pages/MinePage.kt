@@ -51,8 +51,10 @@ import java.util.*
 fun MinePage(
     state: LucernaState,
 ) {
-    val images = state.items.filter { it.type == WallpaperType.IMAGE }
-    val videos = state.items.filter { it.type == WallpaperType.VIDEO }
+    // 图库 / 色彩列表只在数据变化时重新过滤：切换分类或悬停卡片不必再扫一遍整个列表
+    val libraryItems = state.items
+    val images = remember(libraryItems) { libraryItems.filter { it.type == WallpaperType.IMAGE } }
+    val videos = remember(libraryItems) { libraryItems.filter { it.type == WallpaperType.VIDEO } }
     val colors = state.savedColors
     val strings = LocalStrings.current
 
@@ -164,14 +166,16 @@ private fun MineFilterBar(
 /** 两列卡片；最后一行只有一张时用占位保持半宽。 */
 @Composable
 private fun <T> TwoColumnGrid(
-    items: List<T>,
+    entries: List<T>,
     itemContent: @Composable (T) -> Unit,
 ) {
+    // 分行结果跟着列表走：列表没变就不必每次重组都重新 chunked 一份
+    val rows = remember(entries) { entries.chunked(2) }
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        items(items.chunked(2)) { rowItems ->
+        items(rows) { rowItems ->
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -478,7 +482,7 @@ private fun HoverTrackingBox(
 private fun CardShell(
     selected: Boolean,
     onClick: () -> Unit,
-    content: @Composable androidx.compose.foundation.layout.BoxScope.() -> Unit,
+    content: @Composable BoxScope.() -> Unit,
 ) {
     Box(
         modifier = Modifier

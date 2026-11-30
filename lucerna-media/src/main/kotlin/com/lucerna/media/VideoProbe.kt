@@ -1,6 +1,8 @@
 package com.lucerna.media
 
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withTimeoutOrNull
 import org.openani.mediamp.MediampPlayerFactoryLoader
@@ -27,6 +29,11 @@ suspend fun probeVideoSize(
         withTimeoutOrNull(timeout) {
             // 直接把本地路径交给 mpv；playWhenReady = false：只加载媒体信息，不出声、不开始播放
             runCatching { player.playUri(path, playWhenReady = false) }
+                .onFailure {
+                    if (it is CancellationException) {
+                        ensureActive()
+                    }
+                }
             val properties = player.mediaProperties.first { properties ->
                 (properties?.videoWidth ?: 0) > 0 && (properties?.videoHeight ?: 0) > 0
             } ?: return@withTimeoutOrNull null

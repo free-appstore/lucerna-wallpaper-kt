@@ -20,7 +20,7 @@ class AppEnvironment {
     val backend: WallpaperBackend = PlatformWallpapers.create()
     /** 桌面端导入后预先生成视频封面：之后「设为壁纸」不用再等抽帧。 */
     val importer = Importer(paths, libraryStore, prewarmVideoPosters = true)
-    /** 视频列表缩略图：跳过大面积黑帧，选中的时间点写进数据库。 */
+    /** 视频列表缩略图：直接取首帧，导入后马上能看到预览。 */
     val videoThumbnailer = MediaMpVideoThumbnailer(paths)
 
     var tray: TrayController? = null

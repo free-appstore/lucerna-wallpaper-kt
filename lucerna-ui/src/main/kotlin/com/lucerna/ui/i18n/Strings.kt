@@ -3,15 +3,7 @@ package com.lucerna.ui.i18n
 import androidx.compose.runtime.staticCompositionLocalOf
 import com.lucerna.core.files.ImportFilter
 import com.lucerna.core.files.RootKind
-import com.lucerna.core.model.Appearance
-import com.lucerna.core.model.ColorFill
-import com.lucerna.core.model.ColorKind
-import com.lucerna.core.model.CustomLanguage
-import com.lucerna.core.model.Language
-import com.lucerna.core.model.TrayIconStyle
-import com.lucerna.core.model.VideoPlaybackSpeed
-import com.lucerna.core.model.WallpaperItem
-import com.lucerna.core.model.WallpaperType
+import com.lucerna.core.model.*
 import com.lucerna.ui.state.MineFilter
 import com.lucerna.ui.state.PanelTab
 import kotlin.math.roundToInt
@@ -82,6 +74,8 @@ object TranslationKeys {
     const val REMOVE_FROM_COLORS = "REMOVE_FROM_COLORS"
     const val IN_USE = "IN_USE"
     const val COLOR_WALLPAPER = "COLOR_WALLPAPER"
+    const val MODIFY = "MODIFY"
+    const val CANCEL = "CANCEL"
 
     const val ADD_AND_APPLY = "ADD_AND_APPLY"
     const val COLOR = "COLOR"
@@ -207,7 +201,7 @@ object TranslationKeys {
         EMPTY_VIDEOS_TITLE, EMPTY_VIDEOS_DETAIL,
         EMPTY_COLORS_TITLE, EMPTY_COLORS_DETAIL,
         PREVIEW, SET_AS_WALLPAPER, OPEN_FILE_LOCATION, REMOVE_FROM_LIBRARY,
-        EDIT, REMOVE_FROM_COLORS, IN_USE, COLOR_WALLPAPER,
+        EDIT, REMOVE_FROM_COLORS, IN_USE, COLOR_WALLPAPER, MODIFY, CANCEL,
         ADD_AND_APPLY, COLOR, ANGLE, STEPS, HEX_MODE, DECIMAL_MODE,
         RANDOM_COLORS, COLOR_PREVIEW, INCREASE_STEPS, DECREASE_STEPS,
         STEPS_RANGE_ONE, STEPS_RANGE, COMPONENT_SLIDER,
@@ -299,6 +293,8 @@ private val ZH: Map<String, String> = mapOf(
     TranslationKeys.REMOVE_FROM_COLORS to "从颜色中移除",
     TranslationKeys.IN_USE to "使用中",
     TranslationKeys.COLOR_WALLPAPER to "颜色壁纸",
+    TranslationKeys.MODIFY to "修改",
+    TranslationKeys.CANCEL to "取消",
 
     TranslationKeys.ADD_AND_APPLY to "添加并应用",
     TranslationKeys.COLOR to "颜色",
@@ -465,6 +461,8 @@ private val EN: Map<String, String> = mapOf(
     TranslationKeys.REMOVE_FROM_COLORS to "Remove from colors",
     TranslationKeys.IN_USE to "In use",
     TranslationKeys.COLOR_WALLPAPER to "Color wallpaper",
+    TranslationKeys.MODIFY to "Modify",
+    TranslationKeys.CANCEL to "Cancel",
 
     TranslationKeys.ADD_AND_APPLY to "Add & Apply",
     TranslationKeys.COLOR to "Color",
@@ -505,10 +503,10 @@ private val EN: Map<String, String> = mapOf(
     TranslationKeys.PLAYBACK_SPEED to "Playback speed",
     TranslationKeys.VIDEO_SPEED_DESCRIPTION to "Video playback speed",
     TranslationKeys.DESKTOP_VIDEO_ONLY_HINT to
-        "Applies to desktop video only; the lock screen uses the system wallpaper",
+            "Applies to desktop video only; the lock screen uses the system wallpaper",
     TranslationKeys.LAUNCH_AT_LOGIN to "Launch at login",
     TranslationKeys.LAUNCH_AT_LOGIN_HINT to
-        "Runs quietly in the menu bar after login without a Dock icon",
+            "Runs quietly in the menu bar after login without a Dock icon",
     TranslationKeys.SCREENSAVER to "Screensaver",
     TranslationKeys.SCREENSAVER_HINT to "Keeps the current wallpaper while the screensaver runs",
     TranslationKeys.INTERFACE_LANGUAGE to "Language",
@@ -534,7 +532,7 @@ private val EN: Map<String, String> = mapOf(
     TranslationKeys.WALLPAPER_DISABLED to "Wallpaper disabled",
     TranslationKeys.WALLPAPER_ENABLED to "Wallpaper restored",
     TranslationKeys.ALL_SPACES_ON to
-        "Enabled; confirm \"Show on All Spaces\" in the system wallpaper settings",
+            "Enabled; confirm \"Show on All Spaces\" in the system wallpaper settings",
     TranslationKeys.ALL_SPACES_OFF to "Multi-space sync disabled",
     TranslationKeys.TRAY_STYLE_SWITCHED to "Menu bar icon switched to {LABEL}",
     TranslationKeys.IMPORTING_FILES to "Importing {COUNT} files…",
@@ -551,7 +549,7 @@ private val EN: Map<String, String> = mapOf(
     TranslationKeys.LANGUAGE_CUSTOM to "Custom",
     TranslationKeys.LANGUAGE_TRANSLATIONS to "Translations",
     TranslationKeys.LANGUAGE_TRANSLATION_HINT to
-        "Keys stay uppercase with underscores; wrap placeholder names like NAME in braces",
+            "Keys stay uppercase with underscores; wrap placeholder names like NAME in braces",
     TranslationKeys.LANGUAGE_EDIT_TITLE to "Edit language",
     TranslationKeys.APPLY to "Apply",
     TranslationKeys.DONE to "Done",
@@ -717,13 +715,6 @@ class Strings(
         },
     )
 
-    fun typeLabel(type: WallpaperType): String = raw(
-        when (type) {
-            WallpaperType.IMAGE -> TranslationKeys.TYPE_IMAGE
-            WallpaperType.VIDEO -> TranslationKeys.TYPE_VIDEO
-        },
-    )
-
     fun colorSummary(fill: ColorFill): String = when (fill.kind) {
         ColorKind.SOLID -> raw(TranslationKeys.COLOR_SUMMARY_SOLID)
         ColorKind.GRADIENT -> format(TranslationKeys.COLOR_SUMMARY_GRADIENT, "COUNT" to fill.colors.size)
@@ -754,15 +745,6 @@ class Strings(
         }
     }
 
-    fun itemSubtitle(item: WallpaperItem): String = buildString {
-        append(typeLabel(item.type))
-        if (item.width != null && item.height != null) append(" · ${item.width}×${item.height}")
-        val duration = item.durationSeconds
-        if (duration != null && duration > 0) {
-            append(" · ${duration / 60}:${(duration % 60).toString().padStart(2, '0')}")
-        }
-    }
-
     // ---- 我的 ----
     val emptyLibraryTitle = raw(TranslationKeys.EMPTY_LIBRARY_TITLE)
     val emptyLibraryDetail = raw(TranslationKeys.EMPTY_LIBRARY_DETAIL)
@@ -780,6 +762,8 @@ class Strings(
     val removeFromColors = raw(TranslationKeys.REMOVE_FROM_COLORS)
     val inUse = raw(TranslationKeys.IN_USE)
     val colorWallpaper = raw(TranslationKeys.COLOR_WALLPAPER)
+    val modify = raw(TranslationKeys.MODIFY)
+    val cancel = raw(TranslationKeys.CANCEL)
 
     // ---- 颜色 ----
     val addAndApply = raw(TranslationKeys.ADD_AND_APPLY)
@@ -839,8 +823,6 @@ class Strings(
     val screensaverHint = raw(TranslationKeys.SCREENSAVER_HINT)
     val interfaceLanguage = raw(TranslationKeys.INTERFACE_LANGUAGE)
     val interfaceLanguageHint = raw(TranslationKeys.INTERFACE_LANGUAGE_HINT)
-    val chinese = CHINESE
-    val english = ENGLISH
     val libraryFiles = raw(TranslationKeys.LIBRARY_FILES)
     val colorRenders = raw(TranslationKeys.COLOR_RENDERS)
     val open = raw(TranslationKeys.OPEN)
@@ -899,22 +881,13 @@ class Strings(
         format(TranslationKeys.PREVIEW_FILE_SIZE, "SIZE" to size)
 
     // ---- 状态提示 ----
-    fun appliedVideo(name: String): String = format(TranslationKeys.APPLIED_VIDEO, "NAME" to name)
     fun applied(name: String): String = format(TranslationKeys.APPLIED, "NAME" to name)
-    fun appliedColor(summary: String): String = format(TranslationKeys.APPLIED_COLOR, "SUMMARY" to summary)
-    fun addedAndApplied(summary: String): String =
-        format(TranslationKeys.ADDED_AND_APPLIED, "SUMMARY" to summary)
 
     fun removedColor(summary: String): String =
         format(TranslationKeys.REMOVED_COLOR, "SUMMARY" to summary)
 
-    fun removedItem(name: String): String = format(TranslationKeys.REMOVED_ITEM, "NAME" to name)
     val removedFromLibrary = raw(TranslationKeys.REMOVED_FROM_LIBRARY)
     val restore = raw(TranslationKeys.RESTORE)
-    val wallpaperDisabled = raw(TranslationKeys.WALLPAPER_DISABLED)
-    val wallpaperEnabled = raw(TranslationKeys.WALLPAPER_ENABLED)
-    val allSpacesOn = raw(TranslationKeys.ALL_SPACES_ON)
-    val allSpacesOff = raw(TranslationKeys.ALL_SPACES_OFF)
     fun trayStyleSwitched(label: String): String =
         format(TranslationKeys.TRAY_STYLE_SWITCHED, "LABEL" to label)
 
@@ -930,9 +903,6 @@ class Strings(
     companion object {
         const val CHINESE = "中文"
         const val ENGLISH = "English"
-
-        fun languageName(language: Language): String =
-            if (language == Language.EN) ENGLISH else CHINESE
 
         /** 内置语言的完整 key → 文案表；自定义语言的 base 回退也用它。 */
         fun builtIn(language: Language): Map<String, String> =

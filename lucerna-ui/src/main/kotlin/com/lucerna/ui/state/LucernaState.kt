@@ -4,21 +4,11 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.lucerna.core.actions.WallpaperActions
+import com.lucerna.core.i18n.LanguageJson
 import com.lucerna.core.media.Importer
 import com.lucerna.core.media.VideoThumbnailer
 import com.lucerna.core.media.deleteLibraryFiles
-import com.lucerna.core.i18n.LanguageJson
-import com.lucerna.core.model.Appearance
-import com.lucerna.core.model.ColorFill
-import com.lucerna.core.model.CustomLanguage
-import com.lucerna.core.model.Language
-import com.lucerna.core.model.LibraryData
-import com.lucerna.core.model.Settings
-import com.lucerna.core.model.TrayIconStyle
-import com.lucerna.core.model.WallpaperItem
-import com.lucerna.core.model.WallpaperSource
-import com.lucerna.core.model.VideoPlaybackSpeed
-import com.lucerna.core.model.WallpaperType
+import com.lucerna.core.model.*
 import com.lucerna.core.paths.AppPaths
 import com.lucerna.core.store.LibraryStore
 import com.lucerna.core.store.SettingsStore
@@ -26,14 +16,16 @@ import com.lucerna.ui.i18n.Strings
 import com.lucerna.ui.i18n.TranslationKeys
 import com.lucerna.ui.preview.COLOR_PREVIEW_HEIGHT
 import com.lucerna.ui.preview.COLOR_PREVIEW_WIDTH
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.awt.MouseInfo
 import java.awt.Point
 import java.io.File
-import java.util.UUID
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
+import java.util.*
 
 /** 面板顶部的四个分页。 */
 enum class PanelTab {
@@ -81,6 +73,17 @@ sealed interface PendingRemoval {
     data class Item(val item: WallpaperItem) : PendingRemoval
     data class Color(val fill: ColorFill, val index: Int) : PendingRemoval
 }
+
+/**
+ * 正在编辑的一条已保存色彩。
+ *
+ * [original] 用来在 [LucernaState.finishColorEdit] 时原位替换，[previousDraft] 是
+ * 进入编辑前的草稿，「取消」时原样还原。
+ */
+data class ColorEdit(
+    val original: ColorFill,
+    val previousDraft: ColorFill,
+)
 
 /** 语言相关操作留下的撤销点。 */
 sealed interface PendingLanguageChange {
@@ -135,6 +138,9 @@ data class LanguageDraft(
     )
 }
 
+/** 导出语言 JSON 时文件名里不允许出现的字符，统一替换成连字符。 */
+private val UnsafeFileNameChars = Regex("[^A-Za-z0-9._-]+")
+
 /**
  * 面板的界面状态。
  *
@@ -159,6 +165,13 @@ class LucernaState(
 
     /** 色彩页的实时草稿，点“应用”后才写进 settings。 */
     var colorDraft by mutableStateOf(settings.colorFill)
+        private set
+
+    /**
+     * 非空时色彩页处于「编辑已保存色彩」模式：底部只有「取消 / 修改」，
+     * 其它分页被锁住，必须先取消或修改才能离开。
+     */
+    var colorEdit by mutableStateOf<ColorEdit?>(null)
         private set
 
     var selectedColorIndex by mutableStateOf(0)
@@ -280,6 +293,8 @@ class LucernaState(
         get() = settings.currentSource == WallpaperSource.COLOR
 
     fun selectTab(next: PanelTab) {
+        // 正在编辑保存的色彩：必须先点「取消」或「修改」回到「我的」，不能直接切走
+        if (colorEdit != null && next != PanelTab.COLOR) return
         // 离开设置页时把语言子页面收起来，下次进来从设置根页面开始
         if (next != PanelTab.SETTINGS) closeLanguagePage()
         tab = next
@@ -326,10 +341,50 @@ class LucernaState(
         toast = strings.removedColor(strings.colorSummary(fill))
     }
 
-    /** 把一条已保存的色彩载入色彩页继续编辑。 */
+    /**
+     * 把一条已保存的色彩载入色彩页继续编辑。
+     *
+     * 进入编辑模式后底部只有「取消 / 修改」，其它分页被锁住；
+     * 修改会原位替换这一条，不会新增。
+     */
     fun editColor(fill: ColorFill) {
+        if (fill !in settings.savedColors) return
+        colorEdit = ColorEdit(original = fill, previousDraft = colorDraft)
         updateColorDraft(fill.normalized())
         tab = PanelTab.COLOR
+    }
+
+    /** 取消编辑：草稿回到进入编辑前，「我的 - 色彩」里的条目保持原样。 */
+    fun cancelColorEdit() {
+        val edit = colorEdit ?: return
+        colorEdit = null
+        updateColorDraft(edit.previousDraft)
+        tab = PanelTab.MINE
+    }
+
+    /**
+     * 保存编辑：原位替换「我的 - 色彩」里的那一条，不新增。
+     *
+     * 编辑的如果正是当前壁纸，同步更新色彩并重新铺到桌面；
+     * 否则只更新列表，不动桌面上的壁纸。
+     */
+    fun finishColorEdit() {
+        val edit = colorEdit ?: return
+        val updated = colorDraft.normalized()
+        colorEdit = null
+        val isActive = settings.currentSource == WallpaperSource.COLOR && settings.colorFill == edit.original
+        val saved = settings.savedColors.toMutableList()
+        val position = saved.indexOfFirst { it == edit.original }
+        if (position >= 0) saved[position] = updated else saved.add(updated)
+        settings = settings.copy(
+            // 改成和已有色彩完全一样时按原有规则去重，和写库时的结果保持一致
+            savedColors = saved.distinct(),
+            colorFill = if (isActive) updated else settings.colorFill,
+        )
+        updateColorDraft(updated)
+        persistSettings()
+        if (isActive && updated != edit.original) actions.applyColor(updated)
+        tab = PanelTab.MINE
     }
 
     fun updateColorDraft(fill: ColorFill) {
@@ -502,7 +557,7 @@ class LucernaState(
 
     /** 光标在屏幕上的位置；无头环境（测试）返回 null。 */
     private fun pointerLocation(): Point? =
-        runCatching { MouseInfo.getPointerInfo()?.location?.let { Point(it) } }.getOrNull()
+        runCatching { MouseInfo.getPointerInfo()?.location }.getOrNull()
 
     /** 在系统文件管理器里定位文件。 */
     fun revealFile(path: String) {
@@ -542,13 +597,6 @@ class LucernaState(
         actions.setVideoPlaybackSpeed(normalized)
     }
 
-    fun setDisabled(disabled: Boolean) {
-        settings = settings.copy(disabled = disabled)
-        persistSettings()
-        actions.setDisabled(disabled)
-        toast = if (disabled) strings.wallpaperDisabled else strings.wallpaperEnabled
-    }
-
     fun setLaunchAtLogin(enabled: Boolean) {
         settings = settings.copy(launchAtLogin = enabled)
         persistSettings()
@@ -561,22 +609,12 @@ class LucernaState(
         actions.setScreensaverWallpaper(enabled)
     }
 
-    fun setAllSpacesShared(enabled: Boolean) {
-        settings = settings.copy(allSpacesShared = enabled)
-        persistSettings()
-        actions.setAllSpacesShared(enabled)
-        toast = if (enabled) strings.allSpacesOn else strings.allSpacesOff
-    }
-
     fun setTrayIconStyle(style: TrayIconStyle) {
         settings = settings.copy(trayIconStyle = style)
         persistSettings()
         actions.setTrayIconStyle(style)
         toast = strings.trayStyleSwitched(strings.trayStyleLabel(style))
     }
-
-    /** 切换内置语言；设置立即写盘并由 Compose 状态触发整页重组。 */
-    fun setLanguage(language: Language) = selectLanguage(language.name)
 
     /** 打开语言列表页。 */
     fun openLanguagePage() {
@@ -820,7 +858,7 @@ class LucernaState(
     private fun languageExportName(): String {
         val raw = languageDraft?.name?.trim().orEmpty().ifEmpty { "language" }
         val safe = raw
-            .replace(Regex("[^A-Za-z0-9._-]+"), "-")
+            .replace(UnsafeFileNameChars, "-")
             .trim('-')
             .ifEmpty { "language" }
         return "lucerna-$safe.json"
@@ -896,10 +934,6 @@ class LucernaState(
         persistSettings()
     }
 
-    fun openWallpaperSettings() {
-        actions.openWallpaperSettings()
-    }
-
     fun rememberImportDir(dir: File) {
         settings = settings.copy(importDir = dir.absolutePath)
         persistSettings()
@@ -931,10 +965,9 @@ class LucernaState(
     }
 
     /**
-     * 给还没有缩略图的视频补一张非黑首帧。
-     *
-     * 选中帧的时间会写回数据库；下次 [thumbnailFrameMs] 非空且文件还在时直接跳过，
-     * 不再启动解码器重新扫描。
+     * 给还没有缩略图的视频补一张首帧。
+     *=
+     * 单个视频抽帧 / 读尺寸失败只跳过它，不影响其它视频。
      */
     suspend fun ensureVideoThumbnails() {
         val thumbnailer = videoThumbnailer ?: return
@@ -949,9 +982,13 @@ class LucernaState(
 
                 var updatedItem = item
                 if (!cached) {
-                    val preferred = if (currentThumbnail?.isFile == false) item.thumbnailFrameMs else null
                     val generated = withContext(Dispatchers.IO) {
-                        thumbnailer.generate(updatedItem, preferred)
+                        runCatching { thumbnailer.generate(updatedItem) }
+                            .onFailure {
+                                if (it is CancellationException) {
+                                    ensureActive()
+                                }
+                            }.getOrNull()
                     } ?: continue
                     updatedItem = updatedItem.copy(
                         thumbnail = generated.file.absolutePath,
@@ -959,7 +996,14 @@ class LucernaState(
                     )
                 }
                 if (needsSize) {
-                    val size = withContext(Dispatchers.IO) { thumbnailer.probeSize(updatedItem) }
+                    val size = withContext(Dispatchers.IO) {
+                        runCatching { thumbnailer.probeSize(updatedItem) }
+                            .onFailure {
+                                if (it is CancellationException) {
+                                    ensureActive()
+                                }
+                            }.getOrNull()
+                    }
                     if (size != null) {
                         updatedItem = updatedItem.copy(width = size.first, height = size.second)
                     }

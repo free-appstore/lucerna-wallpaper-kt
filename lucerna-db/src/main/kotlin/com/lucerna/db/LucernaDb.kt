@@ -3,6 +3,7 @@ package com.lucerna.db
 import androidx.room3.Room
 import androidx.room3.migration.Migration
 import androidx.room3.withWriteTransaction
+import androidx.sqlite.SQLiteConnection
 import androidx.sqlite.driver.bundled.BundledSQLiteDriver
 import androidx.sqlite.execSQL
 import com.lucerna.core.model.ColorFill
@@ -15,7 +16,6 @@ import com.lucerna.core.store.SettingsStore
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.KSerializer
-import androidx.sqlite.SQLiteConnection
 import java.nio.file.Files
 import java.nio.file.Path
 
@@ -30,7 +30,7 @@ import java.nio.file.Path
  */
 class LucernaDb private constructor(
     private val database: LucernaDatabase,
-    private val paths: AppPaths?,
+    paths: AppPaths?,
 ) : AutoCloseable {
 
     val settingsStore: SettingsStore = RoomSettingsStore(database)
@@ -132,6 +132,9 @@ internal class RoomSettingsStore(
     private val database: LucernaDatabase,
 ) : SettingsStore {
 
+    /** 上一次成功写进数据库的色彩列表；只改音量 / 播放速度时不必重写整张色彩表。 */
+    private var savedColorsSnapshot: List<ColorFill>? = null
+
     override fun load(): Settings = runCatching {
         runBlocking(Dispatchers.IO) {
             val dao = database.settingsDao()
@@ -147,16 +150,23 @@ internal class RoomSettingsStore(
     override fun save(settings: Settings) {
         val normalized = settings.normalized()
         val colors: List<ColorFill> = normalized.savedColors
-        runBlocking(Dispatchers.IO) {
-            database.withWriteTransaction {
-                database.settingsDao().save(normalized.toEntity())
-                database.settingsDao().clearSavedColors()
-                database.settingsDao().insertSavedColors(
-                    colors.mapIndexed { index, fill ->
-                        SavedColorEntity(position = index, fill = fill.toJson())
-                    },
-                )
+        // 拖动音量滑杆时会连续保存，色彩表没变就只更新设置行，省掉「清空 + 全量插入」
+        synchronized(this) {
+            val colorsChanged = colors != savedColorsSnapshot
+            runBlocking(Dispatchers.IO) {
+                database.withWriteTransaction {
+                    database.settingsDao().save(normalized.toEntity())
+                    if (colorsChanged) {
+                        database.settingsDao().clearSavedColors()
+                        database.settingsDao().insertSavedColors(
+                            colors.mapIndexed { index, fill ->
+                                SavedColorEntity(position = index, fill = fill.toJson())
+                            },
+                        )
+                    }
+                }
             }
+            savedColorsSnapshot = colors
         }
     }
 }
@@ -188,7 +198,12 @@ internal class RoomLibraryStore(
     override fun add(items: List<WallpaperItem>): LibraryData {
         if (items.isEmpty()) return load()
         val merged = (items + load().items).distinctBy { it.id }
-        save(LibraryData(merged))
+        // 只写新增 / 更新的条目：已有条目原样保留，不必清空整张表再插一遍
+        runBlocking(Dispatchers.IO) {
+            database.withWriteTransaction {
+                database.libraryDao().upsert(items.map { it.toEntity() })
+            }
+        }
         return LibraryData(merged)
     }
 

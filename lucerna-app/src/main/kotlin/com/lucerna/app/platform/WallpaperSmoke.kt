@@ -19,7 +19,6 @@ import java.util.concurrent.TimeUnit
  * 3. 连续换三张图（含换回同一张）都不需要重启任何系统服务。
  *
  * 走系统壁纸兜底时，则回读壁纸库里每个桌面的配置与每块屏幕的壁纸路径。
- * [simulateFullscreen] 为 true 时另起一个子进程显示假的全屏窗口，模拟微信全屏的情形。
  */
 object WallpaperSmoke {
 

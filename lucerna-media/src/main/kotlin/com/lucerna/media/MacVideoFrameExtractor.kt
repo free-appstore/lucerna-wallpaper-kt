@@ -5,6 +5,7 @@ import com.sun.jna.Pointer
 import com.sun.jna.Structure
 import java.awt.image.BufferedImage
 import java.io.File
+import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -23,6 +24,8 @@ import kotlinx.coroutines.withContext
  */
 internal class MacVideoFrameExtractor(
     private val path: String,
+    /** 输出帧的最长边（像素）；宽高按原比例缩进这个方框。 */
+    private val maxSide: Int = DEFAULT_MAX_SIDE,
 ) : AutoCloseable {
 
     private val mutex = Mutex()
@@ -61,8 +64,8 @@ internal class MacVideoFrameExtractor(
             // 旋转过的视频按显示方向出图
             AvObjects.sendVoid(generator, "setAppliesPreferredTrackTransform:", 1L)
             AvObjects.sendVoid(generator, "setMaximumSize:", AvObjects.CGSize().apply {
-                width = PREVIEW_SIDE.toDouble()
-                height = PREVIEW_SIDE.toDouble()
+                width = maxSide.toDouble()
+                height = maxSide.toDouble()
             })
             // 时间容差为 0：不接受关键帧近似，必须精确到请求的时刻
             val zero = AvObjects.time(0L)
@@ -114,7 +117,7 @@ internal class MacVideoFrameExtractor(
     }
 
     companion object {
-        private const val PREVIEW_SIDE = 320
+        private const val DEFAULT_MAX_SIDE = 320
 
         /** AVFoundation 和 MediaMP 的关键帧预览都不适合 MKV / WebM，只接管它能解的容器。 */
         fun supports(path: String): Boolean {
@@ -152,8 +155,27 @@ private object AvObjects {
     private val cgContextDrawImage by lazy { coreGraphics.getFunction("CGContextDrawImage") }
     private val cgContextRelease by lazy { coreGraphics.getFunction("CGContextRelease") }
 
-    fun cls(name: String): Pointer = getClassFn.invokePointer(arrayOf(name))
-    fun sel(name: String): Pointer = selFn.invokePointer(arrayOf(name))
+    /**
+     * 类与 selector 的指针在进程内不会变，缓存下来省掉每次发送消息的字符串转换；
+     * 类只在查到时缓存，避免框架还没加载时把空指针记下来。
+     */
+    private val classPointers = ConcurrentHashMap<String, Pointer>()
+    private val selectorPointers = ConcurrentHashMap<String, Pointer>()
+
+    fun cls(name: String): Pointer {
+        classPointers[name]?.let { return it }
+        val pointer = getClassFn.invokePointer(arrayOf(name))
+        if (pointer != null && Pointer.nativeValue(pointer) != 0L) classPointers[name] = pointer
+        return pointer
+    }
+
+    fun sel(name: String): Pointer {
+        selectorPointers[name]?.let { return it }
+        val pointer = selFn.invokePointer(arrayOf(name))
+        if (pointer != null && Pointer.nativeValue(pointer) != 0L) selectorPointers[name] = pointer
+        return pointer
+    }
+
     fun isNull(pointer: Pointer?): Boolean = pointer == null || Pointer.nativeValue(pointer) == 0L
 
     /** kCMTimeFlags_Valid = 1；毫秒精度足够进度条预览。 */

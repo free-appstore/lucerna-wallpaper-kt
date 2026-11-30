@@ -11,20 +11,14 @@ enum class WallpaperType {
     IMAGE,
 
     @SerialName("video")
-    VIDEO;
-
-    val label: String
-        get() = when (this) {
-            IMAGE -> "图片"
-            VIDEO -> "视频"
-        }
+    VIDEO,
 }
 
 /**
  * 导入到 Lucerna 图库的一条壁纸。
  *
  * [path] 指向图库目录里的副本，[thumbnail] 是缩略图文件。
- * 视频的 [thumbnailFrameMs] 记录缩略图取自哪个时间点，下次不需要重新扫描黑帧。
+ * 视频的 [thumbnailFrameMs] 非空表示缩略图已经生成（首帧为 0），启动时据此跳过重复抽帧。
  */
 @Serializable
 data class WallpaperItem(
@@ -36,22 +30,11 @@ data class WallpaperItem(
     val width: Int? = null,
     val height: Int? = null,
     val thumbnail: String? = null,
-    /** 视频缩略图对应的时间点（毫秒）；图片为 null。 */
+    /** 视频缩略图取帧的时间点（首帧为 0）；图片或还没有缩略图时为 null。 */
     val thumbnailFrameMs: Long? = null,
     val durationSeconds: Int? = null,
 ) {
     val file: File get() = File(path)
 
     val exists: Boolean get() = file.isFile
-
-    /** 卡片副标题，例如「图片 · 3840×2160」或「视频 · 0:24」。 */
-    fun subtitle(): String = buildString {
-        append(type.label)
-        if (width != null && height != null) append(" · ${width}×${height}")
-        if (durationSeconds != null && durationSeconds > 0) {
-            val minutes = durationSeconds / 60
-            val seconds = durationSeconds % 60
-            append(" · $minutes:${seconds.toString().padStart(2, '0')}")
-        }
-    }
 }

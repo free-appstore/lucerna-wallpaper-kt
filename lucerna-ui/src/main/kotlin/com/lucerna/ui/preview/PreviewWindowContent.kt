@@ -28,7 +28,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.wrapContentSize
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -87,6 +87,7 @@ import com.lucerna.core.model.ColorFill
 import com.lucerna.core.model.WallpaperItem
 import com.lucerna.core.model.WallpaperType
 import com.lucerna.core.render.ColorRenderer
+import com.lucerna.media.VideoFrames
 import com.lucerna.media.VideoPreviewController
 import com.lucerna.media.VideoSurface
 import com.lucerna.ui.components.CloseGlyph
@@ -142,6 +143,9 @@ internal fun previousZoomLevel(current: Float): Float =
 
 /** 左侧缩略图列表的宽度（dp）；多选预览开窗时会额外留出同样的宽度。 */
 const val PREVIEW_FILMSTRIP_WIDTH = 76
+
+/** 列表里视频首帧的最大边长（像素）：缩略图只有 40dp 高，这个尺寸已经够清晰。 */
+private const val FILMSTRIP_FRAME_SIDE = 160
 
 /** 缩略图列表的循环切换：越过两端后回到另一头。 */
 internal fun nextPreviewIndex(current: Int, delta: Int, size: Int): Int {
@@ -542,11 +546,12 @@ private fun PreviewFilmstrip(
             contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-            items(entries, key = { it.id }) { entry ->
+            // 用下标直接判断选中并回报，省掉每次点击对列表做一次 indexOf 查找
+            itemsIndexed(entries, key = { _, entry -> entry.id }) { position, entry ->
                 PreviewThumbnail(
                     item = entry,
-                    selected = entry.id == entries[selectedIndex].id,
-                    onClick = { onSelect(entries.indexOf(entry)) },
+                    selected = position == selectedIndex,
+                    onClick = { onSelect(position) },
                 )
             }
         }
@@ -581,20 +586,53 @@ private fun PreviewThumbnail(
             .clickable(onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
-        val thumbnail = item.thumbnail
-        if (item.type == WallpaperType.VIDEO && thumbnail == null) {
-            VideoGlyph(
-                modifier = Modifier.size(14.dp),
-                color = Color(0xCCFFFFFF),
+        val thumbnailFile = item.thumbnail?.let(::File)?.takeIf { it.isFile }
+        when {
+            thumbnailFile != null -> AsyncImage(
+                model = thumbnailFile,
+                contentDescription = item.name,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize(),
             )
-        } else {
-            AsyncImage(
-                model = File(thumbnail ?: item.path),
+
+            item.type == WallpaperType.VIDEO -> VideoFirstFrameThumbnail(item)
+
+            else -> AsyncImage(
+                model = File(item.path),
                 contentDescription = item.name,
                 contentScale = ContentScale.Crop,
                 modifier = Modifier.fillMaxSize(),
             )
         }
+    }
+}
+
+/**
+ * 视频还没导入、没有缩略图文件时，现抽一张首帧显示。
+ *
+ * 导入页多选预览的左侧列表走这里；抽帧完成前先显示视频图标。
+ */
+@Composable
+private fun VideoFirstFrameThumbnail(item: WallpaperItem) {
+    val frame by produceState<ImageBitmap?>(initialValue = null, item.path) {
+        // 抽帧和转成 Compose 位图都在 IO 线程做，160px 的图不会占用 UI 线程
+        value = withContext(Dispatchers.IO) {
+            VideoFrames.firstFrame(item.path, FILMSTRIP_FRAME_SIDE)?.toComposeImageBitmap()
+        }
+    }
+    val bitmap = frame
+    if (bitmap != null) {
+        Image(
+            bitmap = bitmap,
+            contentDescription = item.name,
+            contentScale = ContentScale.Crop,
+            modifier = Modifier.fillMaxSize(),
+        )
+    } else {
+        VideoGlyph(
+            modifier = Modifier.size(14.dp),
+            color = Color(0xCCFFFFFF),
+        )
     }
 }
 
@@ -681,8 +719,7 @@ private fun readPreviewMediaMeta(item: WallpaperItem): PreviewMediaMeta {
     )
 }
 
-/** 信息条右侧的文案，例如「3840×2160 10.0 MB」；视频尺寸由播放器回报后补上。 */
-/** 信息条右侧的文案，例如「尺寸：3840×2160　大小：10.0 MB」；视频尺寸由播放器回报后补上。 */
+/** 信息条右侧的文案，例如「尺寸：3840×2160  大小：10.0 MB」（两段之间两个空格）；视频尺寸由播放器回报后补上。 */
 private fun previewMetaText(
     strings: Strings,
     meta: PreviewMediaMeta?,
@@ -981,7 +1018,7 @@ private fun ScaledViewport(
 /**
  * 以 [focus]（预览区坐标，像素）为中心缩放到 [targetZoom]，返回新的平移量。
  *
- * 画面按 [zoom] 缩放后居中绘制、再平移 [pan]：预览区坐标 p 对应的内容坐标为
+ * 画面按 [currentZoom] 缩放后居中绘制、再平移 [pan]：预览区坐标 p 对应的内容坐标为
  * `(p - 中心 - pan) / zoom + 中心`。要让 [focus] 下的内容在缩放后仍停在 [focus]，
  * 新平移量必须满足 `factor * pan + (1 - factor) * (focus - 中心)`（factor = 新 / 旧缩放）。
  */

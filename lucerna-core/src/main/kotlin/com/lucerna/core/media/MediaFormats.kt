@@ -26,9 +26,9 @@ object MediaFormats {
 
     fun typeOf(file: File): WallpaperType? {
         val ext = extensionOf(file)
-        return when {
-            ext in IMAGE_EXTENSIONS -> WallpaperType.IMAGE
-            ext in VIDEO_EXTENSIONS -> WallpaperType.VIDEO
+        return when (ext) {
+            in IMAGE_EXTENSIONS -> WallpaperType.IMAGE
+            in VIDEO_EXTENSIONS -> WallpaperType.VIDEO
             else -> null
         }
     }

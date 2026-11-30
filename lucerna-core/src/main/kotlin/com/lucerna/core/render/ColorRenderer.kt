@@ -103,6 +103,7 @@ object ColorRenderer {
         val radians = Math.toRadians(fill.angle.roundToIntMod360().toDouble())
         val ux = cos(radians)
         val uy = sin(radians)
+        // 垂直于渐变方向的单位向量 (-uy, ux)，长条沿它向两侧伸出画面
         val vx = -uy
         val length = abs(width * ux) + abs(height * uy)
         val cx = width / 2.0

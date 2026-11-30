@@ -1,15 +1,7 @@
 package com.lucerna.media
 
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
-import androidx.compose.runtime.mutableLongStateOf
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.setValue
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.coroutineScope
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
-import kotlinx.coroutines.withTimeoutOrNull
+import androidx.compose.runtime.*
+import kotlinx.coroutines.*
 import org.openani.mediamp.MediaStatus
 import org.openani.mediamp.MediampPlayer
 import org.openani.mediamp.features.FramePreview
@@ -39,8 +31,8 @@ class VideoPreviewController internal constructor(
     var speed by mutableFloatStateOf(1f)
         private set
 
-    private val speedFeature = runCatching { player.features.get(PlaybackSpeed.Key) }.getOrNull()
-    private val framePreviewFeature = runCatching { player.features.get(FramePreview.Key) }.getOrNull()
+    private val speedFeature = runCatching { player.features[PlaybackSpeed.Key] }.getOrNull()
+    private val framePreviewFeature = runCatching { player.features[FramePreview.Key] }.getOrNull()
 
     /**
      * macOS 的 AVFoundation 精确抽帧。MediaMP 的 FramePreview 按关键帧 seek，
@@ -116,7 +108,12 @@ class VideoPreviewController internal constructor(
                     maxWidth = side,
                     maxHeight = side,
                 )
-            }.getOrNull()
+            }
+                .onFailure {
+                    if (it is CancellationException) {
+                        ensureActive()
+                    }
+                }.getOrNull()
         } ?: return null
         if (frame.width <= 0 || frame.height <= 0) return null
         return withContext(Dispatchers.IO) {

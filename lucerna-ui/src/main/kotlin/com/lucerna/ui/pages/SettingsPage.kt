@@ -14,6 +14,7 @@ import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material3.Slider
@@ -79,176 +80,183 @@ private fun SettingsRoot(
 ) {
     val settings = state.settings
     val strings = LocalStrings.current
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .verticalScroll(rememberScrollState()),
-    ) {
-        SectionLabel(strings.sectionAppearance)
-        GlassCard(Modifier.fillMaxWidth()) {
-            Text(
-                text = strings.menuBarIcon,
-                fontSize = 12.sp,
-                color = LucernaColors.TextPrimary,
-            )
-            Text(
-                text = strings.menuBarIconHint,
-                fontSize = 10.sp,
-                color = LucernaColors.TextTertiary,
-                modifier = Modifier.padding(top = 2.dp),
-            )
-            Spacer(Modifier.height(10.dp))
-            SegmentedControl(
-                options = TRAY_ICON_OPTIONS,
-                selected = settings.trayIconStyle,
-                label = strings::trayStyleLabel,
-                onSelect = state::setTrayIconStyle,
-                fontSize = 11.sp,
-                modifier = Modifier.fillMaxWidth(),
-            )
-            ThinDivider(Modifier.padding(vertical = 10.dp))
-            Text(
-                text = strings.themeMode,
-                fontSize = 12.sp,
-                color = LucernaColors.TextPrimary,
-            )
-            Text(
-                text = strings.themeModeHint,
-                fontSize = 10.sp,
-                color = LucernaColors.TextTertiary,
-                modifier = Modifier.padding(top = 2.dp),
-            )
-            Spacer(Modifier.height(10.dp))
-            SegmentedControl(
-                options = Appearance.entries,
-                selected = settings.appearance,
-                label = strings::appearanceLabel,
-                onSelect = state::setAppearance,
-                fontSize = 11.sp,
-                modifier = Modifier.fillMaxWidth(),
-            )
-        }
-
-        Spacer(Modifier.height(8.dp))
-        GlassCard(Modifier.fillMaxWidth(), padding = 4) {
-            LanguageSettingsRow(
-                title = strings.sectionLanguage,
-                current = state.activeLanguageName,
-                hint = strings.interfaceLanguageHint,
-                onClick = state::openLanguagePage,
-            )
-        }
-
-        Spacer(Modifier.height(8.dp))
-        SectionLabel(strings.sectionPlayback)
-        GlassCard(Modifier.fillMaxWidth()) {
-            ToggleRow(
-                title = strings.videoSound,
-                subtitle = strings.videoSoundHint,
-                checked = settings.audioEnabled,
-                onCheckedChange = state::setAudioEnabled,
-            )
-            Row(verticalAlignment = Alignment.CenterVertically) {
+    // 每个设置分组是一个 item：滚动时只组合可见的分组
+    LazyColumn(modifier = Modifier.fillMaxSize()) {
+        item(key = "appearance") {
+            SectionLabel(strings.sectionAppearance)
+            GlassCard(Modifier.fillMaxWidth()) {
                 Text(
-                    text = strings.volume,
-                    fontSize = 10.5.sp,
-                    color = LucernaColors.TextTertiary,
-                )
-                Slider(
-                    value = settings.volume,
-                    onValueChange = state::setVolume,
-                    valueRange = 0f..1f,
-                    enabled = settings.audioEnabled,
-                    colors = SliderDefaults.colors(
-                        thumbColor = if (settings.audioEnabled) LucernaColors.Accent else LucernaColors.TextTertiary,
-                        activeTrackColor = if (settings.audioEnabled) LucernaColors.Accent else LucernaColors.Track,
-                        inactiveTrackColor = LucernaColors.Track,
-                    ),
-                    modifier = Modifier.weight(1f).padding(horizontal = 10.dp),
+                    text = strings.menuBarIcon,
+                    fontSize = 12.sp,
+                    color = LucernaColors.TextPrimary,
                 )
                 Text(
-                    text = "${(settings.volume * 100).roundToInt()}%",
+                    text = strings.menuBarIconHint,
                     fontSize = 10.sp,
-                    color = if (settings.audioEnabled) LucernaColors.TextSecondary else LucernaColors.TextTertiary,
-                )
-            }
-            Spacer(Modifier.height(6.dp))
-            val currentSpeed = VideoPlaybackSpeed.fromSpeed(settings.videoSpeed)
-            val paused = currentSpeed == VideoPlaybackSpeed.PAUSED
-            val speedInk = if (paused) LucernaColors.Danger else LucernaColors.Accent
-            val speedTint = if (paused) {
-                LucernaColors.Danger.copy(alpha = 0.22f)
-            } else {
-                LucernaColors.AccentSoft
-            }
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    text = strings.playbackSpeed,
-                    fontSize = 10.5.sp,
                     color = LucernaColors.TextTertiary,
+                    modifier = Modifier.padding(top = 2.dp),
                 )
-                Spacer(Modifier.weight(1f))
+                Spacer(Modifier.height(10.dp))
+                SegmentedControl(
+                    options = TRAY_ICON_OPTIONS,
+                    selected = settings.trayIconStyle,
+                    label = strings::trayStyleLabel,
+                    onSelect = state::setTrayIconStyle,
+                    fontSize = 11.sp,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                ThinDivider(Modifier.padding(vertical = 10.dp))
                 Text(
-                    text = strings.speedLabel(VideoPlaybackSpeed.fromSpeed(settings.videoSpeed)),
+                    text = strings.themeMode,
+                    fontSize = 12.sp,
+                    color = LucernaColors.TextPrimary,
+                )
+                Text(
+                    text = strings.themeModeHint,
                     fontSize = 10.sp,
-                    color = speedInk,
+                    color = LucernaColors.TextTertiary,
+                    modifier = Modifier.padding(top = 2.dp),
+                )
+                Spacer(Modifier.height(10.dp))
+                SegmentedControl(
+                    options = Appearance.entries,
+                    selected = settings.appearance,
+                    label = strings::appearanceLabel,
+                    onSelect = state::setAppearance,
+                    fontSize = 11.sp,
+                    modifier = Modifier.fillMaxWidth(),
                 )
             }
-            Spacer(Modifier.height(4.dp))
-            SegmentedControl(
-                options = VideoPlaybackSpeed.entries,
-                selected = VideoPlaybackSpeed.fromSpeed(settings.videoSpeed),
-                label = strings::speedLabel,
-                onSelect = { state.setVideoPlaybackSpeed(it.speed) },
-                fontSize = 9.5.sp,
-                inactiveColor = LucernaColors.TextTertiary,
-                selectedInk = speedInk,
-                selectedTint = speedTint,
-                description = strings.videoSpeedDescription,
-                modifier = Modifier.fillMaxWidth(),
-            )
-            Text(
-                text = strings.desktopVideoOnlyHint,
-                fontSize = 9.sp,
-                color = LucernaColors.TextTertiary,
-                modifier = Modifier.padding(top = 4.dp),
-            )
         }
 
-        Spacer(Modifier.height(8.dp))
-        SectionLabel(strings.sectionStartup)
-        GlassCard(Modifier.fillMaxWidth()) {
-            ToggleRow(
-                title = strings.launchAtLogin,
-                subtitle = strings.launchAtLoginHint,
-                checked = settings.launchAtLogin,
-                onCheckedChange = state::setLaunchAtLogin,
-            )
-            ThinDivider(Modifier.padding(vertical = 4.dp))
-            ToggleRow(
-                title = strings.screensaver,
-                subtitle = strings.screensaverHint,
-                checked = settings.screensaverWallpaper,
-                onCheckedChange = state::setScreensaverWallpaper,
-            )
+        item(key = "language") {
+            Spacer(Modifier.height(8.dp))
+            GlassCard(Modifier.fillMaxWidth(), padding = 4) {
+                LanguageSettingsRow(
+                    title = strings.sectionLanguage,
+                    current = state.activeLanguageName,
+                    hint = strings.interfaceLanguageHint,
+                    onClick = state::openLanguagePage,
+                )
+            }
         }
 
-        Spacer(Modifier.height(8.dp))
-        SectionLabel(strings.sectionStorage)
-        GlassCard(Modifier.fillMaxWidth()) {
-            StorageRow(
-                title = strings.libraryFiles,
-                path = state.paths.mediaDir.toFile().absolutePath,
-                openLabel = strings.open,
-                onOpen = state::openMediaLibrary,
-            )
-            Spacer(Modifier.height(6.dp))
-            StorageRow(
-                title = strings.colorRenders,
-                path = state.paths.renderDir.toFile().absolutePath,
-                openLabel = strings.open,
-                onOpen = state::openRenders,
-            )
+        item(key = "playback") {
+            Spacer(Modifier.height(8.dp))
+            SectionLabel(strings.sectionPlayback)
+            GlassCard(Modifier.fillMaxWidth()) {
+                ToggleRow(
+                    title = strings.videoSound,
+                    subtitle = strings.videoSoundHint,
+                    checked = settings.audioEnabled,
+                    onCheckedChange = state::setAudioEnabled,
+                )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        text = strings.volume,
+                        fontSize = 10.5.sp,
+                        color = LucernaColors.TextTertiary,
+                    )
+                    Slider(
+                        value = settings.volume,
+                        onValueChange = state::setVolume,
+                        valueRange = 0f..1f,
+                        enabled = settings.audioEnabled,
+                        colors = SliderDefaults.colors(
+                            thumbColor = if (settings.audioEnabled) LucernaColors.Accent else LucernaColors.TextTertiary,
+                            activeTrackColor = if (settings.audioEnabled) LucernaColors.Accent else LucernaColors.Track,
+                            inactiveTrackColor = LucernaColors.Track,
+                        ),
+                        modifier = Modifier.weight(1f).padding(horizontal = 10.dp),
+                    )
+                    Text(
+                        text = "${(settings.volume * 100).roundToInt()}%",
+                        fontSize = 10.sp,
+                        color = if (settings.audioEnabled) LucernaColors.TextSecondary else LucernaColors.TextTertiary,
+                    )
+                }
+                Spacer(Modifier.height(6.dp))
+                val currentSpeed = VideoPlaybackSpeed.fromSpeed(settings.videoSpeed)
+                val paused = currentSpeed == VideoPlaybackSpeed.PAUSED
+                val speedInk = if (paused) LucernaColors.Danger else LucernaColors.Accent
+                val speedTint = if (paused) {
+                    LucernaColors.Danger.copy(alpha = 0.22f)
+                } else {
+                    LucernaColors.AccentSoft
+                }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        text = strings.playbackSpeed,
+                        fontSize = 10.5.sp,
+                        color = LucernaColors.TextTertiary,
+                    )
+                    Spacer(Modifier.weight(1f))
+                    Text(
+                        text = strings.speedLabel(currentSpeed),
+                        fontSize = 10.sp,
+                        color = speedInk,
+                    )
+                }
+                Spacer(Modifier.height(4.dp))
+                SegmentedControl(
+                    options = VideoPlaybackSpeed.entries,
+                    selected = currentSpeed,
+                    label = strings::speedLabel,
+                    onSelect = { state.setVideoPlaybackSpeed(it.speed) },
+                    fontSize = 9.5.sp,
+                    inactiveColor = LucernaColors.TextTertiary,
+                    selectedInk = speedInk,
+                    selectedTint = speedTint,
+                    description = strings.videoSpeedDescription,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Text(
+                    text = strings.desktopVideoOnlyHint,
+                    fontSize = 9.sp,
+                    color = LucernaColors.TextTertiary,
+                    modifier = Modifier.padding(top = 4.dp),
+                )
+            }
+        }
+
+        item(key = "startup") {
+            Spacer(Modifier.height(8.dp))
+            SectionLabel(strings.sectionStartup)
+            GlassCard(Modifier.fillMaxWidth()) {
+                ToggleRow(
+                    title = strings.launchAtLogin,
+                    subtitle = strings.launchAtLoginHint,
+                    checked = settings.launchAtLogin,
+                    onCheckedChange = state::setLaunchAtLogin,
+                )
+                ThinDivider(Modifier.padding(vertical = 4.dp))
+                ToggleRow(
+                    title = strings.screensaver,
+                    subtitle = strings.screensaverHint,
+                    checked = settings.screensaverWallpaper,
+                    onCheckedChange = state::setScreensaverWallpaper,
+                )
+            }
+        }
+
+        item(key = "storage") {
+            Spacer(Modifier.height(8.dp))
+            SectionLabel(strings.sectionStorage)
+            GlassCard(Modifier.fillMaxWidth()) {
+                StorageRow(
+                    title = strings.libraryFiles,
+                    path = state.paths.mediaDir.toFile().absolutePath,
+                    openLabel = strings.open,
+                    onOpen = state::openMediaLibrary,
+                )
+                Spacer(Modifier.height(6.dp))
+                StorageRow(
+                    title = strings.colorRenders,
+                    path = state.paths.renderDir.toFile().absolutePath,
+                    openLabel = strings.open,
+                    onOpen = state::openRenders,
+                )
+            }
         }
     }
 }
@@ -503,11 +511,13 @@ private fun LanguageListPage(
             onBack = state::closeLanguagePage,
         )
         Spacer(Modifier.height(8.dp))
-        Column(
-            modifier = Modifier.weight(1f).verticalScroll(rememberScrollState()),
+        // 自定义语言没有数量上限：只组合可见行，「添加语言」固定在列表下方始终可点
+        GlassCard(
+            modifier = Modifier.weight(1f).fillMaxWidth(),
+            padding = 4,
         ) {
-            GlassCard(Modifier.fillMaxWidth(), padding = 4) {
-                entries.forEachIndexed { index, entry ->
+            LazyColumn(Modifier.fillMaxSize()) {
+                itemsIndexed(entries, key = { _, entry -> entry.id }) { index, entry ->
                     LanguageRow(
                         entry = entry,
                         onSelect = { state.selectLanguage(entry.id) },
@@ -519,9 +529,9 @@ private fun LanguageListPage(
                     }
                 }
             }
-            Spacer(Modifier.height(8.dp))
-            AddLanguageRow(onClick = state::addLanguage)
         }
+        Spacer(Modifier.height(8.dp))
+        AddLanguageRow(onClick = state::addLanguage)
     }
 }
 

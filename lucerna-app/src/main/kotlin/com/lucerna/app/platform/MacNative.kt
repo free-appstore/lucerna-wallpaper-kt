@@ -4,6 +4,7 @@ import com.sun.jna.NativeLibrary
 import com.sun.jna.Pointer
 import java.awt.Component
 import java.awt.Window
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicReference
@@ -24,9 +25,26 @@ internal object MacNative {
     private val selFn by lazy { libObjc.getFunction("sel_registerName") }
     private val objectClassNameFn by lazy { libObjc.getFunction("object_getClassName") }
 
-    private fun cls(name: String): Pointer = getClassFn.invokePointer(arrayOf(name))
+    /**
+     * 类与 selector 的指针在进程内不会变，缓存下来省掉每次发送消息的字符串转换。
+     * 只在查到时缓存：框架还没加载时 `objc_getClass` 可能返回空，不能把空值记下来。
+     */
+    private val classPointers = ConcurrentHashMap<String, Pointer>()
+    private val selectorPointers = ConcurrentHashMap<String, Pointer>()
 
-    private fun sel(name: String): Pointer = selFn.invokePointer(arrayOf(name))
+    private fun cls(name: String): Pointer {
+        classPointers[name]?.let { return it }
+        val pointer = getClassFn.invokePointer(arrayOf(name))
+        if (pointer != null && Pointer.nativeValue(pointer) != 0L) classPointers[name] = pointer
+        return pointer
+    }
+
+    private fun sel(name: String): Pointer {
+        selectorPointers[name]?.let { return it }
+        val pointer = selFn.invokePointer(arrayOf(name))
+        if (pointer != null && Pointer.nativeValue(pointer) != 0L) selectorPointers[name] = pointer
+        return pointer
+    }
 
     private fun send(receiver: Pointer, selector: String, vararg args: Any?): Pointer {
         val all = arrayOfNulls<Any?>(2 + args.size)
@@ -300,15 +318,32 @@ internal object MacNative {
         return result.get()
     }
 
+    /** 第一次成功拿到的 `performOnMainThreadAfterDelay`；失败时保持 null，下次调用重试。 */
+    @Volatile
+    private var performOnMainThreadCache: java.lang.reflect.Method? = null
+
+    /**
+     * 投递到 AppKit 主线程要用的 `LWCToolkit.performOnMainThreadAfterDelay`。
+     *
+     * 反射查找成功一次就缓存，省掉每次投递都做一遍类加载与方法查找；
+     * 查找失败（例如 AWT 还没初始化）不缓存，调用方按「投递失败」处理并在下次重试。
+     */
+    private fun performOnMainThreadMethod(): java.lang.reflect.Method? {
+        performOnMainThreadCache?.let { return it }
+        return runCatching {
+            Class.forName("sun.lwawt.macosx.LWCToolkit")
+                .getDeclaredMethod(
+                    "performOnMainThreadAfterDelay",
+                    Runnable::class.java,
+                    Long::class.javaPrimitiveType,
+                )
+                .apply { isAccessible = true }
+        }.getOrNull()?.also { performOnMainThreadCache = it }
+    }
+
     /** 投递一个任务到 AppKit 主线程（不等待结果）。 */
     private fun postToAppKitThread(block: Runnable): Boolean = runCatching {
-        val toolkit = Class.forName("sun.lwawt.macosx.LWCToolkit")
-        val method = toolkit.getDeclaredMethod(
-            "performOnMainThreadAfterDelay",
-            Runnable::class.java,
-            Long::class.javaPrimitiveType,
-        )
-        method.isAccessible = true
+        val method = performOnMainThreadMethod() ?: return false
         method.invoke(null, block, 0L)
         true
     }.getOrElse { false }

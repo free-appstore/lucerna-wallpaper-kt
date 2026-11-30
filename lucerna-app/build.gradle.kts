@@ -43,7 +43,21 @@ compose.desktop {
 
         // macOS 菜单栏常驻程序需要隐藏 Dock 图标，并允许调整原生窗口层级。
         // --add-opens 是壁纸层拿 NSWindow 指针改窗口层级（桌面层）用的。
+        //
+        // 内存参数对 debug（run）和 release（打包后的 App）同时生效：
+        // 堆上限 512 MB，初始只占 64 MB；G1 在空闲时定期回收，并把空闲的堆尽快还给系统。
         jvmArgs += listOf(
+            "-Xms64m",
+            "-Xmx512m",
+            "-XX:+UseG1GC",
+            // 空闲堆占比超过 40% 就收缩，最低留 10%；一次收缩到位，不用分多次
+            "-XX:MinHeapFreeRatio=10",
+            "-XX:MaxHeapFreeRatio=40",
+            "-XX:-ShrinkHeapInSteps",
+            // 空闲 60 秒做一次并发 GC，把用不到的堆还给操作系统
+            "-XX:G1PeriodicGCInterval=60000",
+            // 应用主动请求 GC 时走并发回收，避免卡住界面
+            "-XX:+ExplicitGCInvokesConcurrent",
             "-Dapple.awt.UIElement=true",
             "-Dapple.awt.enableTemplateImages=false",
             "--add-opens=java.desktop/java.awt=ALL-UNNAMED",

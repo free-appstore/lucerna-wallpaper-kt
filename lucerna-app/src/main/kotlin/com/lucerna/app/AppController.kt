@@ -1,20 +1,9 @@
 package com.lucerna.app
 
-import com.lucerna.app.platform.MacAvVideo
-import com.lucerna.app.platform.MacScreenSaver
-import com.lucerna.app.platform.MacSharedWallpaper
-import com.lucerna.app.platform.MacWallpaperBackend
-import com.lucerna.app.platform.SystemIntegration
+import com.lucerna.app.platform.*
 import com.lucerna.core.actions.WallpaperActions
 import com.lucerna.core.media.VideoPoster
-import com.lucerna.core.model.ColorFill
-import com.lucerna.core.model.SaverConfig
-import com.lucerna.core.model.Settings
-import com.lucerna.core.model.TrayIconStyle
-import com.lucerna.core.model.VideoPlaybackSpeed
-import com.lucerna.core.model.WallpaperItem
-import com.lucerna.core.model.WallpaperSource
-import com.lucerna.core.model.WallpaperType
+import com.lucerna.core.model.*
 import com.lucerna.core.paths.AppPaths
 import com.lucerna.core.platform.WallpaperBackend
 import com.lucerna.core.render.ColorRenderer
@@ -212,11 +201,8 @@ class AppController(
                 when (item.type) {
                     WallpaperType.IMAGE -> {
                         val native = backend as? MacWallpaperBackend
-                        val ok = if (native != null) {
-                            native.applyImage(item.path) { seq != applySeq.get() }
-                        } else {
-                            backend.applyImage(item.path)
-                        }
+                        val ok = native?.applyImage(item.path) { seq != applySeq.get() }
+                            ?: backend.applyImage(item.path)
                         log("apply image ${item.name} -> $ok (${backend.name})")
                     }
 
@@ -289,6 +275,7 @@ class AppController(
                 saverVideoPath = null
                 writeSaverConfig(SaverConfig.forColor(settings.colorFill))
             }
+
             WallpaperSource.LIBRARY -> {
                 val item = currentLibraryItem(settings.currentWallpaperId)
                 if (item == null) {
