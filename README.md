@@ -1,4 +1,4 @@
-# Lucerna Wallpaper · 灵萤壁纸
+# Lucerna Wallpaper · 灵萤壁纸 · v1.0.0
 
 ![License](https://img.shields.io/badge/license-MIT-blue.svg)
 ![Platform](https://img.shields.io/badge/platform-macOS-lightgrey.svg)

@@ -414,11 +414,33 @@ internal object MacNative {
         }
     }
 
-    /** 应用窗口激活，让弹出的面板能立刻接收键盘输入。 */
-    fun activateApp() {
-        runCatching {
-            val app = send(cls("NSApplication"), "sharedApplication")
-            send(app, "activateIgnoringOtherApps:", 1L)
+    /**
+     * 把 AWT 窗口变成 AppKit 的 key window，并把应用带到前台。
+     *
+     * 菜单栏常驻 App（LSUIElement）里 AWT 的 `toFront()` / `requestFocus()` 不足以保证
+     * 键盘焦点：预览窗口打开 / 关闭之后，系统不一定会把 key window 交回来，
+     * 表现就是「第一次空格能打开预览，关掉之后再按就没反应」。
+     * 这里直接用 AppKit 的 `activate` + `makeKeyAndOrderFront:`。
+     */
+    fun makeKeyAndOrderFront(window: Window) {
+        runOnAppKitThread {
+            nsWindowPointer(window)?.let { nsWindow ->
+                activate(send(cls("NSApplication"), "sharedApplication"))
+                sendVoid(nsWindow, "makeKeyAndOrderFront:", null)
+            }
         }
+    }
+
+    /**
+     * 激活 App。
+     *
+     * macOS 14 起 `activateIgnoringOtherApps:` 已废弃且不再可靠，优先用新的 `activate()`；
+     * 老系统（没有这个方法）再退回去。
+     */
+    private fun activate(app: Pointer) {
+        val hasActivate = msgSend.invokeInt(
+            arrayOf(app, sel("respondsToSelector:"), sel("activate")),
+        ) != 0
+        if (hasActivate) sendVoid(app, "activate") else send(app, "activateIgnoringOtherApps:", 1L)
     }
 }

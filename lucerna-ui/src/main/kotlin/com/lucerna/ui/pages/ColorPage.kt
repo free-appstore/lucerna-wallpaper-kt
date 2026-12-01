@@ -20,6 +20,8 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.*
 import androidx.compose.ui.graphics.*
@@ -73,6 +75,8 @@ fun ColorPage(
             onSelectColor = { state.selectedColorIndex = it },
             onReveal = state::openRenders,
             onFillChange = state::updateColorDraft,
+            onDeleteColor = state::removeSelectedColor,
+            onInsertColor = state::insertColorAt,
         )
         Spacer(Modifier.height(SectionGap))
 
@@ -278,6 +282,9 @@ private fun ColorEditorCard(
     val strings = LocalStrings.current
     var decimal by remember { mutableStateOf(false) }
     val applyColor: (Rgb) -> Unit = { rgb -> state.updateColorDraft(fill.withColor(index, rgb)) }
+    // 选中色块后 Delete / Backspace 也能删色：焦点放在色块行上，
+    // 它一直留在组合里，连续按删除键可以一路删到最小颜色数
+    val wellListFocus = remember { FocusRequester() }
 
     GlassCard(
         modifier = modifier,
@@ -306,7 +313,11 @@ private fun ColorEditorCard(
         Spacer(Modifier.height(6.dp))
         Row(verticalAlignment = Alignment.CenterVertically) {
             FlowRow(
-                modifier = Modifier.weight(1f),
+                modifier = Modifier
+                    .weight(1f)
+                    .focusRequester(wellListFocus)
+                    .focusable()
+                    .onKeyEvent { event -> removeColorOnKey(event, state::removeSelectedColor) },
                 horizontalArrangement = Arrangement.spacedBy(4.dp),
                 verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
@@ -314,7 +325,11 @@ private fun ColorEditorCard(
                     ColorWell(
                         color = fill.colorAt(wellIndex),
                         selected = state.selectedColorIndex == wellIndex,
-                        onClick = { state.selectedColorIndex = wellIndex },
+                        label = strings.colorWell(wellIndex + 1),
+                        onClick = {
+                            wellListFocus.requestFocus()
+                            state.selectedColorIndex = wellIndex
+                        },
                     )
                 }
             }
@@ -331,11 +346,8 @@ private fun ColorEditorCard(
                 SmallRoundButton(
                     enabled = fill.canRemoveColor(),
                     positive = false,
-                ) {
-                    val removed = fill.removingColor(state.selectedColorIndex)
-                    state.updateColorDraft(removed)
-                    state.selectedColorIndex = state.selectedColorIndex.coerceAtMost(removed.wellCount - 1)
-                }
+                    onClick = { state.removeSelectedColor() },
+                )
             }
         }
         Spacer(Modifier.height(6.dp))
@@ -842,6 +854,8 @@ private fun ColorPreview(
     onSelectColor: (Int) -> Unit,
     onReveal: () -> Unit,
     onFillChange: (ColorFill) -> Unit,
+    onDeleteColor: () -> Boolean,
+    onInsertColor: (Float) -> Unit,
 ) {
     val bitmap = remember(fill) {
         ColorRenderer.render(fill, 720, 405).toComposeImageBitmap()
@@ -884,6 +898,8 @@ private fun ColorPreview(
                     selectedIndex = selectedIndex,
                     onSelectColor = onSelectColor,
                     onFillChange = onFillChange,
+                    onDeleteColor = onDeleteColor,
+                    onInsertColor = onInsertColor,
                     modifier = Modifier.fillMaxSize(),
                 )
             }
@@ -897,6 +913,10 @@ private fun ColorPreview(
  * 两端的色点用来旋转渐变方向，中间色点沿渐变轴移动位置；拖动空白处也会旋转方向。
  * 渐变轴会裁到预览可见范围内：渐变线本来为了铺满画面会伸到预览外，不裁的话
  * 两端的颜色会看不见，也就没法抓住它们控制角度。
+ *
+ * 点中某个色点后预览会拿走焦点，此时 Delete / Backspace 删除选中的颜色
+ * （不够删时不动，见 [LucernaState.removeSelectedColor]）；
+ * 点在线条上（不拖动）则在该位置插一个颜色，颜色取那个位置原本显示的颜色。
  */
 @Composable
 private fun GradientHandles(
@@ -904,81 +924,111 @@ private fun GradientHandles(
     selectedIndex: Int,
     onSelectColor: (Int) -> Unit,
     onFillChange: (ColorFill) -> Unit,
+    onDeleteColor: () -> Boolean,
+    onInsertColor: (Float) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val latestFill by rememberUpdatedState(fill)
     val latestOnSelect by rememberUpdatedState(onSelectColor)
     val latestOnFill by rememberUpdatedState(onFillChange)
+    val latestOnInsert by rememberUpdatedState(onInsertColor)
+    // 焦点落在预览上：色点被选中后直接按 Delete / Backspace 就能删色
+    val handlesFocus = remember { FocusRequester() }
     val handleRadius = 7.dp
     val hitRadius = 16.dp
     val handleInset = 11.dp
+    // 判定「点在线条上」的距离：比色点的命中半径小，靠近色点时仍然是选色点
+    val lineHitRadius = 8.dp
     val handleAccent = LucernaColors.Accent
 
     Canvas(
-        modifier = modifier.pointerInput(Unit) {
-            awaitEachGesture {
-                val down = awaitFirstDown(requireUnconsumed = false)
-                // 右键留给预览的「打开文件位置」上下文菜单
-                if (!currentEvent.buttons.isPrimaryPressed) return@awaitEachGesture
-                val canvasSize = Size(size.width.toFloat(), size.height.toFloat())
-                val inset = handleInset.toPx()
-                // 手势内用工作副本连续修改：越过邻居重排后索引会变，
-                // 不能等重组回写 latestFill，否则快速拖动时可能移动错颜色
-                val fillAtPress = latestFill
-                val hit = handleIndexAt(down.position, canvasSize, fillAtPress, hitRadius.toPx(), inset)
-                if (hit == null) {
-                    // 空白处：移动超过手势阈值后才旋转，避免点击预览时角度乱跳
-                    val change = awaitTouchSlopOrCancellation(down.id) { move, _ -> move.consume() }
-                        ?: return@awaitEachGesture
-                    var working = fillAtPress.copy(angle = gradientAngleAt(change.position, canvasSize))
-                    latestOnFill(working)
-                    drag(change.id) { move ->
-                        move.consume()
-                        working = working.copy(angle = gradientAngleAt(move.position, canvasSize))
-                        latestOnFill(working)
-                    }
-                } else {
-                    down.consume()
-                    latestOnSelect(hit)
-                    val endpointFlip = when (hit) {
-                        0 -> 180f
-                        fillAtPress.colors.lastIndex -> 0f
-                        else -> null
-                    }
-                    if (endpointFlip != null) {
-                        // 两端的色点控制角度：和空白拖动一样等手势阈值，
-                        // 按住不放只是选中颜色，不会因为按偏一点就转动。
-                        val change = awaitTouchSlopOrCancellation(down.id) { move, _ -> move.consume() }
-                            ?: return@awaitEachGesture
-                        var working = fillAtPress.copy(
-                            angle = pointerAngle(change.position, canvasSize, endpointFlip),
+        modifier = modifier
+            .focusRequester(handlesFocus)
+            .focusable()
+            .onKeyEvent { event -> removeColorOnKey(event, onDeleteColor) }
+            .pointerInput(Unit) {
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false)
+                    // 右键留给预览的「打开文件位置」上下文菜单
+                    if (!currentEvent.buttons.isPrimaryPressed) return@awaitEachGesture
+                    val canvasSize = Size(size.width.toFloat(), size.height.toFloat())
+                    val inset = handleInset.toPx()
+                    // 手势内用工作副本连续修改：越过邻居重排后索引会变，
+                    // 不能等重组回写 latestFill，否则快速拖动时可能移动错颜色
+                    val fillAtPress = latestFill
+                    val hit = handleIndexAt(down.position, canvasSize, fillAtPress, hitRadius.toPx(), inset)
+                    if (hit == null) {
+                        // 按在线条上：松开时还没拖动就是在那个位置加一个颜色；
+                        // 线条之外的空白只有拖动才旋转方向，单击不做事
+                        val linePosition = lineFractionAt(
+                            position = down.position,
+                            size = canvasSize,
+                            fill = fillAtPress,
+                            tolerance = lineHitRadius.toPx(),
+                            inset = inset,
                         )
+                        // 移动超过手势阈值后才旋转，避免点击预览时角度乱跳
+                        val change = awaitTouchSlopOrCancellation(down.id) { move, _ -> move.consume() }
+                        if (change == null) {
+                            if (linePosition != null) {
+                                down.consume()
+                                handlesFocus.requestFocus()
+                                latestOnInsert(linePosition)
+                            }
+                            return@awaitEachGesture
+                        }
+                        var working = fillAtPress.copy(angle = gradientAngleAt(change.position, canvasSize))
                         latestOnFill(working)
                         drag(change.id) { move ->
                             move.consume()
-                            working = working.copy(
-                                angle = pointerAngle(move.position, canvasSize, endpointFlip),
-                            )
+                            working = working.copy(angle = gradientAngleAt(move.position, canvasSize))
                             latestOnFill(working)
                         }
                     } else {
-                        var dragIndex: Int = hit
-                        var working = fillAtPress
-                        drag(down.id) { move ->
-                            move.consume()
-                            val moved = working.moveStop(
-                                index = dragIndex,
-                                position = axisFraction(move.position, canvasSize, working.angle, inset),
+                        down.consume()
+                        // 点中色点就是「选中这个颜色」：把焦点从色值输入框挪到预览上，
+                        // 这样紧接着按 Delete / Backspace 删的是它，而不是文本框里的字
+                        handlesFocus.requestFocus()
+                        latestOnSelect(hit)
+                        val endpointFlip = when (hit) {
+                            0 -> 180f
+                            fillAtPress.colors.lastIndex -> 0f
+                            else -> null
+                        }
+                        if (endpointFlip != null) {
+                            // 两端的色点控制角度：和空白拖动一样等手势阈值，
+                            // 按住不放只是选中颜色，不会因为按偏一点就转动。
+                            val change = awaitTouchSlopOrCancellation(down.id) { move, _ -> move.consume() }
+                                ?: return@awaitEachGesture
+                            var working = fillAtPress.copy(
+                                angle = pointerAngle(change.position, canvasSize, endpointFlip),
                             )
-                            working = moved.fill
-                            dragIndex = moved.index
-                            latestOnSelect(dragIndex)
                             latestOnFill(working)
+                            drag(change.id) { move ->
+                                move.consume()
+                                working = working.copy(
+                                    angle = pointerAngle(move.position, canvasSize, endpointFlip),
+                                )
+                                latestOnFill(working)
+                            }
+                        } else {
+                            var dragIndex: Int = hit
+                            var working = fillAtPress
+                            drag(down.id) { move ->
+                                move.consume()
+                                val moved = working.moveStop(
+                                    index = dragIndex,
+                                    position = axisFraction(move.position, canvasSize, working.angle, inset),
+                                )
+                                working = moved.fill
+                                dragIndex = moved.index
+                                latestOnSelect(dragIndex)
+                                latestOnFill(working)
+                            }
                         }
                     }
                 }
-            }
-        },
+            },
     ) {
         val (start, end) = gradientAxis(fill.angle, size, handleInset.toPx())
         val axis = end - start
@@ -1084,6 +1134,31 @@ private fun axisFraction(position: Offset, size: Size, angle: Float, inset: Floa
     return projected.coerceIn(0f, 1f)
 }
 
+/**
+ * 点是否落在渐变轴（画出来的那段线条）附近；是的话返回它在轴上的位置（0..1）。
+ *
+ * 和 [axisFraction] 不同：线段两端之外不算点中，且偏离线条超过 [tolerance] 像素
+ * 也不算。单击线条会在返回的位置插一个颜色。
+ */
+internal fun lineFractionAt(
+    position: Offset,
+    size: Size,
+    fill: ColorFill,
+    tolerance: Float,
+    inset: Float,
+): Float? {
+    val (start, end) = gradientAxis(fill.angle, size, inset)
+    val axis = end - start
+    val lengthSquared = axis.x * axis.x + axis.y * axis.y
+    if (lengthSquared <= 0.001f) return null
+    val relative = position - start
+    val projected = (relative.x * axis.x + relative.y * axis.y) / lengthSquared
+    if (projected < 0f || projected > 1f) return null
+    val closest = start + axis * projected
+    if ((position - closest).getDistance() > tolerance) return null
+    return projected
+}
+
 /** 以预览中心为起点、指向指针的角度，0° 向右，顺时针增长。 */
 private fun gradientAngleAt(position: Offset, size: Size): Float {
     val radians = atan2(
@@ -1115,10 +1190,26 @@ private fun handleIndexAt(
     return bestIndex
 }
 
+/**
+ * Delete / Backspace 删除当前选中的颜色（预览色点、颜色色块共用）。
+ *
+ * 返回 true 表示这次按键处理掉了（真的删了一个颜色）；颜色已经到下限时返回 false，
+ * 让事件继续往下传，避免在没有可删颜色时把按键吞掉。
+ */
+private fun removeColorOnKey(
+    event: KeyEvent,
+    remove: () -> Boolean,
+): Boolean {
+    if (event.type != KeyEventType.KeyDown) return false
+    if (event.key != Key.Delete && event.key != Key.Backspace) return false
+    return remove()
+}
+
 @Composable
 private fun ColorWell(
     color: Rgb,
     selected: Boolean,
+    label: String,
     onClick: () -> Unit,
 ) {
     Box(
@@ -1131,6 +1222,7 @@ private fun ColorWell(
                 if (selected) Color.White else LucernaColors.BorderStrong,
                 CircleShape,
             )
+            .semantics { contentDescription = label }
             .clickable(onClick = onClick),
     )
 }

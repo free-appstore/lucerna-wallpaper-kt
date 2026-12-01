@@ -12,6 +12,7 @@ import com.lucerna.core.model.*
 import com.lucerna.core.paths.AppPaths
 import com.lucerna.core.store.LibraryStore
 import com.lucerna.core.store.SettingsStore
+import com.lucerna.core.util.MemoryStats
 import com.lucerna.ui.i18n.Strings
 import com.lucerna.ui.i18n.TranslationKeys
 import com.lucerna.ui.preview.COLOR_PREVIEW_HEIGHT
@@ -393,6 +394,32 @@ class LucernaState(
     }
 
     /**
+     * 删除当前选中的颜色：预览里的色点、颜色列表里的色块、右侧减号按钮共用。
+     *
+     * 纯色只有 1 个颜色，渐变 / 色阶至少要留 2 个（见 [ColorFill.canRemoveColor]），
+     * 不够删时什么都不做并返回 false。
+     */
+    fun removeSelectedColor(): Boolean {
+        val fill = colorDraft
+        if (!fill.canRemoveColor()) return false
+        // updateColorDraft 会把选中下标夹回新的颜色范围（删掉最后一个时选到前一个）
+        updateColorDraft(fill.removingColor(selectedColorIndex))
+        return true
+    }
+
+    /**
+     * 在预览线条的 [position]（0..1）处插一个颜色并选中它。
+     *
+     * 颜色取那个位置原本显示的颜色（渐变是插值色，色阶取所在那一阶的颜色），
+     * 所以点下去不会改变画面。纯色或颜色数量已经到上限时不动。
+     */
+    fun insertColorAt(position: Float) {
+        val insert = colorDraft.insertingColorAt(position) ?: return
+        updateColorDraft(insert.fill)
+        selectedColorIndex = insert.index
+    }
+
+    /**
      * 从图库移除一条。
      *
      * 先只删图库记录，图片 / 视频文件保留到撤销窗口结束：这样底部提示里的「还原」
@@ -614,6 +641,26 @@ class LucernaState(
         persistSettings()
         actions.setTrayIconStyle(style)
         toast = strings.trayStyleSwitched(strings.trayStyleLabel(style))
+    }
+
+    /**
+     * 进程内存占用（MB）。
+     *
+     * 面板顶部标题和设置页底部的「清理内存」共用这一个值，
+     * 由面板每 3 秒刷新一次，两处显示不会再对不上。
+     */
+    var usedMemoryMb by mutableStateOf(MemoryStats.usedMegabytes())
+        private set
+
+    /** 在 IO 线程重新读一次进程 RSS（`ps` / `tasklist` 是进程查询，不能卡 UI）。 */
+    suspend fun refreshUsedMemory() {
+        usedMemoryMb = withContext(Dispatchers.IO) { MemoryStats.usedMegabytes() }
+    }
+
+    /** 设置页的「清理内存」：清掉图片 / 首帧缓存并回收空闲堆，用底部提示给出反馈。 */
+    fun clearMemory() {
+        actions.trimMemory()
+        toast = strings.memoryCleared
     }
 
     /** 打开语言列表页。 */

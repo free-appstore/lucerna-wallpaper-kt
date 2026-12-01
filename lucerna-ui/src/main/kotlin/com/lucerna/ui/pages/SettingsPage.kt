@@ -23,6 +23,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -54,7 +55,11 @@ import com.lucerna.ui.state.LanguagePage
 import com.lucerna.ui.state.LucernaState
 import com.lucerna.ui.theme.LucernaColors
 import com.lucerna.ui.theme.LucernaMetrics
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
+import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.Duration.Companion.seconds
 
 private val TRAY_ICON_OPTIONS = listOf(TrayIconStyle.MONO, TrayIconStyle.COLOR)
 
@@ -132,7 +137,7 @@ private fun SettingsRoot(
         item(key = "language") {
             Spacer(Modifier.height(8.dp))
             GlassCard(Modifier.fillMaxWidth(), padding = 4) {
-                LanguageSettingsRow(
+                SettingsEntryRow(
                     title = strings.sectionLanguage,
                     current = state.activeLanguageName,
                     hint = strings.interfaceLanguageHint,
@@ -258,7 +263,44 @@ private fun SettingsRoot(
                 )
             }
         }
+
+        item(key = "memory") {
+            Spacer(Modifier.height(8.dp))
+            GlassCard(Modifier.fillMaxWidth(), padding = 4) {
+                MemorySettingsRow(state)
+            }
+        }
     }
+}
+
+/**
+ * 设置页底部的「清理内存」：布局和语言入口一致（左侧标题 + 提示，右侧当前值），
+ * 但它是一个即时动作而不是跳转，所以不用强调色、也不显示箭头。
+ *
+ * 右侧显示整个进程的 RSS，数值和面板顶部标题共用同一个状态（每 3 秒刷新）；
+ * 点一下会清缓存并请求一次 GC，稍后重新读一次，让数值尽量贴近清理后的占用。
+ */
+@Composable
+private fun MemorySettingsRow(state: LucernaState) {
+    val strings = LocalStrings.current
+    val scope = rememberCoroutineScope()
+
+    SettingsEntryRow(
+        title = strings.clearMemory,
+        hint = strings.clearMemoryHint,
+        // 和面板顶部标题共用同一个值（面板每 3 秒刷新一次），两处不会对不上
+        current = strings.formatMemory(state.usedMemoryMb),
+        accent = false,
+        showChevron = false,
+        onClick = {
+            state.clearMemory()
+            // 并发 GC 是异步的：过一会儿再读一次 RSS（写回共享状态，顶部标题一起变）
+            scope.launch {
+                delay(600.milliseconds)
+                state.refreshUsedMemory()
+            }
+        },
+    )
 }
 
 /**
@@ -392,31 +434,36 @@ private fun StorageRow(
 }
 
 /**
- * 设置页里的语言入口：左侧标题 + 提示，右侧当前语言 + 箭头。
+ * 设置页里的可点击入口：左侧标题 + 提示，右侧当前值（可选箭头），整行可点。
  *
- * 整行可点击；悬停 / 按下时背景、当前值和箭头都有反馈。
+ * [accent] 为 true 时悬停 / 按下用强调色，适合跳转类入口（语言）；
+ * 为 false 时只做中性背景反馈，适合「清理内存」这种即时动作。
+ * [showChevron] 只在会跳到子页面的入口上显示箭头。
  */
 @Composable
-private fun LanguageSettingsRow(
+private fun SettingsEntryRow(
     title: String,
     current: String,
     hint: String,
     onClick: () -> Unit,
+    accent: Boolean = true,
+    showChevron: Boolean = true,
 ) {
     val interaction = remember { MutableInteractionSource() }
     val hovered by interaction.collectIsHoveredAsState()
     val pressed by interaction.collectIsPressedAsState()
+    val highlighted = accent && (hovered || pressed)
     val background by animateColorAsState(
         targetValue = when {
-            pressed -> LucernaColors.AccentSoft
-            hovered -> LucernaColors.SurfaceMuted
+            accent && pressed -> LucernaColors.AccentSoft
+            hovered || pressed -> LucernaColors.SurfaceMuted
             else -> Color.Transparent
         },
         animationSpec = tween(durationMillis = 120),
-        label = "languageRowBackground",
+        label = "settingsEntryBackground",
     )
-    val valueInk = if (hovered || pressed) LucernaColors.Accent else LucernaColors.TextSecondary
-    val arrowInk = if (hovered || pressed) LucernaColors.Accent else LucernaColors.TextTertiary
+    val valueInk = if (highlighted) LucernaColors.Accent else LucernaColors.TextSecondary
+    val arrowInk = if (highlighted) LucernaColors.Accent else LucernaColors.TextTertiary
 
     Row(
         modifier = Modifier
@@ -455,11 +502,13 @@ private fun LanguageSettingsRow(
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.widthIn(max = 140.dp),
         )
-        Spacer(Modifier.width(6.dp))
-        ChevronRightGlyph(
-            modifier = Modifier.size(14.dp),
-            color = arrowInk,
-        )
+        if (showChevron) {
+            Spacer(Modifier.width(6.dp))
+            ChevronRightGlyph(
+                modifier = Modifier.size(14.dp),
+                color = arrowInk,
+            )
+        }
     }
 }
 
@@ -498,7 +547,10 @@ private fun LanguagePageHeader(
     }
 }
 
-/** 语言列表页：中文 / 英文固定前两条；自定义语言悬停时在行尾显示编辑 / 删除。 */
+/**
+ * 语言列表页：中文 / 英文固定前两条，悬停时行尾淡入「内置」；
+ * 自定义语言悬停时在行尾显示编辑 / 删除。
+ */
 @Composable
 private fun LanguageListPage(
     state: LucernaState,
@@ -545,11 +597,11 @@ private fun LanguageRow(
     val strings = LocalStrings.current
     val interaction = remember { MutableInteractionSource() }
     val hovered by interaction.collectIsHoveredAsState()
-    // 编辑 / 删除只在悬停时淡入；位置固定在行尾，鼠标划过时文字宽度不会跟着跳
-    val actionAlpha by animateFloatAsState(
+    // 编辑 / 删除 / 内置标签只在悬停时淡入；位置固定在行尾，鼠标划过时文字宽度不会跟着跳
+    val trailingAlpha by animateFloatAsState(
         targetValue = if (hovered) 1f else 0f,
         animationSpec = tween(durationMillis = 120),
-        label = "languageRowActions",
+        label = "languageRowTrailing",
     )
     val shape = RoundedCornerShape(8.dp)
     Row(
@@ -581,20 +633,31 @@ private fun LanguageRow(
                 fontWeight = if (entry.selected) FontWeight.SemiBold else FontWeight.Normal,
                 color = if (entry.selected) LucernaColors.Accent else LucernaColors.TextPrimary,
             )
+            // 自定义语言保留「自定义」小字；内置语言只占一行，类型提示挪到行尾悬停显示
+            if (entry.custom) {
+                Text(
+                    text = strings.languageCustom,
+                    fontSize = 9.sp,
+                    color = LucernaColors.TextTertiary,
+                    modifier = Modifier.padding(top = 1.dp),
+                )
+            }
+        }
+        if (!entry.custom) {
             Text(
-                text = when {
-                    entry.custom -> strings.languageCustom
-                    entry.default -> "${strings.languageBuiltIn} · ${strings.languageDefault}"
-                    else -> strings.languageBuiltIn
-                },
+                text = if (entry.default) "${strings.languageBuiltIn} · ${strings.languageDefault}" else strings.languageBuiltIn,
                 fontSize = 9.sp,
-                color = LucernaColors.TextTertiary,
-                modifier = Modifier.padding(top = 1.dp),
+                fontWeight = FontWeight.Medium,
+                color = LucernaColors.Accent,
+                maxLines = 1,
+                modifier = Modifier
+                    .alpha(trailingAlpha)
+                    .padding(start = 6.dp),
             )
         }
         if (onEdit != null || onDelete != null) {
             Row(
-                modifier = Modifier.alpha(actionAlpha),
+                modifier = Modifier.alpha(trailingAlpha),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 if (onEdit != null) {

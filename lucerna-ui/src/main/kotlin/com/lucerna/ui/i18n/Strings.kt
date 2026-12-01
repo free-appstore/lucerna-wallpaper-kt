@@ -1,6 +1,7 @@
 package com.lucerna.ui.i18n
 
 import androidx.compose.runtime.staticCompositionLocalOf
+import com.lucerna.core.AppInfo
 import com.lucerna.core.files.ImportFilter
 import com.lucerna.core.files.RootKind
 import com.lucerna.core.model.*
@@ -79,6 +80,7 @@ object TranslationKeys {
 
     const val ADD_AND_APPLY = "ADD_AND_APPLY"
     const val COLOR = "COLOR"
+    const val COLOR_WELL = "COLOR_WELL"
     const val ANGLE = "ANGLE"
     const val STEPS = "STEPS"
     const val HEX_MODE = "HEX_MODE"
@@ -98,7 +100,7 @@ object TranslationKeys {
     const val SUPPORTED_FORMATS = "SUPPORTED_FORMATS"
     const val CLEAR = "CLEAR"
     const val IMPORT_COUNT = "IMPORT_COUNT"
-    const val IMPORT_ALL = "IMPORT_ALL"
+    const val SELECT_ALL = "SELECT_ALL"
 
     const val SECTION_APPEARANCE = "SECTION_APPEARANCE"
     const val SECTION_PLAYBACK = "SECTION_PLAYBACK"
@@ -125,6 +127,9 @@ object TranslationKeys {
     const val LIBRARY_FILES = "LIBRARY_FILES"
     const val COLOR_RENDERS = "COLOR_RENDERS"
     const val OPEN = "OPEN"
+    const val CLEAR_MEMORY = "CLEAR_MEMORY"
+    const val CLEAR_MEMORY_HINT = "CLEAR_MEMORY_HINT"
+    const val MEMORY_CLEARED = "MEMORY_CLEARED"
 
     const val FILE_MISSING = "FILE_MISSING"
     const val VIDEO_UNAVAILABLE = "VIDEO_UNAVAILABLE"
@@ -202,11 +207,11 @@ object TranslationKeys {
         EMPTY_COLORS_TITLE, EMPTY_COLORS_DETAIL,
         PREVIEW, SET_AS_WALLPAPER, OPEN_FILE_LOCATION, REMOVE_FROM_LIBRARY,
         EDIT, REMOVE_FROM_COLORS, IN_USE, COLOR_WALLPAPER, MODIFY, CANCEL,
-        ADD_AND_APPLY, COLOR, ANGLE, STEPS, HEX_MODE, DECIMAL_MODE,
+        ADD_AND_APPLY, COLOR, COLOR_WELL, ANGLE, STEPS, HEX_MODE, DECIMAL_MODE,
         RANDOM_COLORS, COLOR_PREVIEW, INCREASE_STEPS, DECREASE_STEPS,
         STEPS_RANGE_ONE, STEPS_RANGE, COMPONENT_SLIDER,
         FILE_COUNT_ONE, FILE_COUNT_MANY, READING_DIRECTORY, NO_IMPORTABLE_FILES,
-        SUPPORTED_FORMATS, CLEAR, IMPORT_COUNT, IMPORT_ALL,
+        SUPPORTED_FORMATS, CLEAR, IMPORT_COUNT, SELECT_ALL,
         SECTION_APPEARANCE, SECTION_PLAYBACK, SECTION_STARTUP,
         SECTION_LANGUAGE, SECTION_STORAGE,
         MENU_BAR_ICON, MENU_BAR_ICON_HINT, THEME_MODE, THEME_MODE_HINT,
@@ -215,6 +220,7 @@ object TranslationKeys {
         LAUNCH_AT_LOGIN, LAUNCH_AT_LOGIN_HINT, SCREENSAVER, SCREENSAVER_HINT,
         INTERFACE_LANGUAGE, INTERFACE_LANGUAGE_HINT,
         LIBRARY_FILES, COLOR_RENDERS, OPEN,
+        CLEAR_MEMORY, CLEAR_MEMORY_HINT, MEMORY_CLEARED,
         FILE_MISSING, VIDEO_UNAVAILABLE, PREVIEW_TITLE, PREVIEW_DIMENSIONS, PREVIEW_FILE_SIZE,
         APPLIED_VIDEO, APPLIED, APPLIED_COLOR, ADDED_AND_APPLIED,
         REMOVED_COLOR, REMOVED_ITEM, REMOVED_FROM_LIBRARY, RESTORE,
@@ -298,6 +304,7 @@ private val ZH: Map<String, String> = mapOf(
 
     TranslationKeys.ADD_AND_APPLY to "添加并应用",
     TranslationKeys.COLOR to "颜色",
+    TranslationKeys.COLOR_WELL to "颜色 {INDEX}",
     TranslationKeys.ANGLE to "角度",
     TranslationKeys.STEPS to "阶数",
     TranslationKeys.HEX_MODE to "16进制",
@@ -317,7 +324,7 @@ private val ZH: Map<String, String> = mapOf(
     TranslationKeys.SUPPORTED_FORMATS to "支持 JPG / PNG / WebP / MP4 / MOV / MKV 等常见格式",
     TranslationKeys.CLEAR to "清空",
     TranslationKeys.IMPORT_COUNT to "导入 {COUNT} 项",
-    TranslationKeys.IMPORT_ALL to "导入全部",
+    TranslationKeys.SELECT_ALL to "全选",
 
     TranslationKeys.SECTION_APPEARANCE to "外观",
     TranslationKeys.SECTION_PLAYBACK to "播放",
@@ -344,6 +351,9 @@ private val ZH: Map<String, String> = mapOf(
     TranslationKeys.LIBRARY_FILES to "图库文件",
     TranslationKeys.COLOR_RENDERS to "颜色渲染",
     TranslationKeys.OPEN to "打开",
+    TranslationKeys.CLEAR_MEMORY to "清理内存",
+    TranslationKeys.CLEAR_MEMORY_HINT to "清掉图片与视频首帧缓存，把不用的内存还给系统",
+    TranslationKeys.MEMORY_CLEARED to "已清理内存",
 
     TranslationKeys.FILE_MISSING to "文件已被移动或删除",
     TranslationKeys.VIDEO_UNAVAILABLE to "视频解码器不可用",
@@ -466,6 +476,7 @@ private val EN: Map<String, String> = mapOf(
 
     TranslationKeys.ADD_AND_APPLY to "Add & Apply",
     TranslationKeys.COLOR to "Color",
+    TranslationKeys.COLOR_WELL to "Color {INDEX}",
     TranslationKeys.ANGLE to "Angle",
     TranslationKeys.STEPS to "Steps",
     TranslationKeys.HEX_MODE to "HEX",
@@ -485,7 +496,7 @@ private val EN: Map<String, String> = mapOf(
     TranslationKeys.SUPPORTED_FORMATS to "Supports JPG / PNG / WebP / MP4 / MOV / MKV",
     TranslationKeys.CLEAR to "Clear",
     TranslationKeys.IMPORT_COUNT to "Import {COUNT}",
-    TranslationKeys.IMPORT_ALL to "Import all",
+    TranslationKeys.SELECT_ALL to "Select all",
 
     TranslationKeys.SECTION_APPEARANCE to "Appearance",
     TranslationKeys.SECTION_PLAYBACK to "Playback",
@@ -514,6 +525,10 @@ private val EN: Map<String, String> = mapOf(
     TranslationKeys.LIBRARY_FILES to "Library files",
     TranslationKeys.COLOR_RENDERS to "Color renders",
     TranslationKeys.OPEN to "Open",
+    TranslationKeys.CLEAR_MEMORY to "Clear memory",
+    TranslationKeys.CLEAR_MEMORY_HINT to
+            "Drops cached images and video frames, returning unused memory to the system",
+    TranslationKeys.MEMORY_CLEARED to "Memory cleared",
 
     TranslationKeys.FILE_MISSING to "The file has been moved or deleted",
     TranslationKeys.VIDEO_UNAVAILABLE to "Video decoder unavailable",
@@ -635,13 +650,14 @@ class Strings(
     }
 
     // ---- 面板 ----
-    val appName = "Lucerna"
+    /** 品牌名不翻译，和设置页的版本号同源（见 [AppInfo]）。 */
+    val appName = AppInfo.NAME
 
     fun panelSubtitle(memoryMb: Long): String =
         format(TranslationKeys.PANEL_SUBTITLE, "MEMORY_SIZE" to formatMemory(memoryMb))
 
     /** 内存自适应单位：1024MB 以下保留 MB，以上换成 GB，最多一位小数。 */
-    private fun formatMemory(memoryMb: Long): String {
+    fun formatMemory(memoryMb: Long): String {
         val mb = memoryMb.coerceAtLeast(0)
         if (mb < 1024) return "${mb}MB"
         val gb = mb / 1024.0
@@ -768,6 +784,10 @@ class Strings(
     // ---- 颜色 ----
     val addAndApply = raw(TranslationKeys.ADD_AND_APPLY)
     val color = raw(TranslationKeys.COLOR)
+
+    /** 颜色列表里第 [index] 个色块的无障碍描述（从 1 开始）。 */
+    fun colorWell(index: Int): String = format(TranslationKeys.COLOR_WELL, "INDEX" to index)
+
     val angle = raw(TranslationKeys.ANGLE)
     val stepsLabel = raw(TranslationKeys.STEPS)
     val hexMode = raw(TranslationKeys.HEX_MODE)
@@ -798,7 +818,7 @@ class Strings(
     val supportedFormats = raw(TranslationKeys.SUPPORTED_FORMATS)
     val clear = raw(TranslationKeys.CLEAR)
     fun importCount(count: Int): String = format(TranslationKeys.IMPORT_COUNT, "COUNT" to count)
-    val importAll = raw(TranslationKeys.IMPORT_ALL)
+    val selectAll = raw(TranslationKeys.SELECT_ALL)
 
     // ---- 设置 ----
     val sectionAppearance = raw(TranslationKeys.SECTION_APPEARANCE)
@@ -826,6 +846,9 @@ class Strings(
     val libraryFiles = raw(TranslationKeys.LIBRARY_FILES)
     val colorRenders = raw(TranslationKeys.COLOR_RENDERS)
     val open = raw(TranslationKeys.OPEN)
+    val clearMemory = raw(TranslationKeys.CLEAR_MEMORY)
+    val clearMemoryHint = raw(TranslationKeys.CLEAR_MEMORY_HINT)
+    val memoryCleared = raw(TranslationKeys.MEMORY_CLEARED)
 
     // ---- 语言列表 / 自定义语言 ----
     val addLanguage = raw(TranslationKeys.ADD_LANGUAGE)

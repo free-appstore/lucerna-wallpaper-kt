@@ -152,6 +152,48 @@ data class ColorFill(
     }
 
     /**
+     * 预览里沿渐变轴 [position]（0..1）处实际显示的颜色。
+     *
+     * 渐变取插值结果；色阶是一整块硬边色，取所在那一阶的颜色。
+     */
+    fun colorAtPosition(position: Float): Rgb {
+        val t = position.coerceIn(0f, 1f)
+        return when (kind) {
+            ColorKind.SOLID -> colorAt(0)
+            ColorKind.GRADIENT -> sample(t)
+            ColorKind.STEPS -> {
+                val bands = sampledSteps()
+                bands[(t * bands.size).toInt().coerceIn(0, bands.lastIndex)]
+            }
+        }
+    }
+
+    /**
+     * 在渐变轴 [position]（0..1）处插一个颜色，颜色取那个位置原本显示的颜色
+     * （见 [colorAtPosition]）。
+     *
+     * 会把原来的色点位置固定写进 [stops]，新颜色正好落在用户点的地方，
+     * 渐变（[ColorKind.GRADIENT]）的观感也不会因为多了一个色点而变化。
+     * 纯色或颜色已经到 [MAX_COLORS] 时返回 null。
+     */
+    fun insertingColorAt(position: Float): ColorInsert? {
+        if (!canAddColor()) return null
+        val t = position.coerceIn(0f, 1f)
+        val positions = stopPositions()
+        // 插在第一个更靠后的色点前面；比所有色点都靠后时放到末尾
+        val index = positions.indexOfFirst { it > t }.let { if (it < 0) colors.size else it }
+        val next = colors.toMutableList().apply { add(index, colorAtPosition(t).normalized()) }
+        val nextStops = positions.toMutableList().apply { add(index, t) }
+        val fill = copy(
+            colors = next,
+            stops = nextStops,
+            // 色阶的阶数不能少于颜色数量（和 [addingColor] 一致）
+            steps = if (kind == ColorKind.STEPS) maxOf(steps, next.size) else steps,
+        )
+        return ColorInsert(fill, index)
+    }
+
+    /**
      * 把第 [index] 个颜色在渐变轴上的位置拖到 [position]。
      *
      * 位置越过相邻色点时按新位置重排颜色，[ColorStopMove.index] 是重排后的下标：
@@ -279,6 +321,12 @@ data class ColorFill(
 
 /** [ColorFill.moveStop] 的结果：重排后的填充与被拖动颜色在新顺序里的下标。 */
 data class ColorStopMove(
+    val fill: ColorFill,
+    val index: Int,
+)
+
+/** [ColorFill.insertingColorAt] 的结果：插入后的填充与新颜色在列表里的下标。 */
+data class ColorInsert(
     val fill: ColorFill,
     val index: Int,
 )

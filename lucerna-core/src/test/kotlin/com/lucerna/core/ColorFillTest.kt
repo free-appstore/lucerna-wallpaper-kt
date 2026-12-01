@@ -7,6 +7,8 @@ import com.lucerna.core.model.gradientEndpoints
 import kotlinx.serialization.json.Json
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class ColorFillTest {
@@ -128,6 +130,70 @@ class ColorFillTest {
             stops = listOf(0f, 0.4f),
         ).addingColor()
         assertEquals(listOf(0f, 0.4f, 0.4f), fill.stops)
+    }
+
+    @Test
+    fun `线条上插色取那个位置原本的颜色`() {
+        val fill = ColorFill(
+            kind = ColorKind.GRADIENT,
+            colors = listOf(Rgb.Black, Rgb.White),
+        )
+        val before = fill.sample(0.25f)
+        val insert = assertNotNull(fill.insertingColorAt(0.25f))
+        assertEquals(1, insert.index)
+        assertEquals(3, insert.fill.colors.size)
+        assertEquals(before, insert.fill.colors[1])
+        // 原来的均分位置固定下来，新颜色正好落在 0.25
+        assertEquals(listOf(0f, 0.25f, 1f), insert.fill.stops)
+        assertEquals(0.25f, insert.fill.stopAt(1))
+        // 插入的是一个「原本就有的颜色」，所以渐变观感不变
+        listOf(0f, 0.1f, 0.25f, 0.7f, 1f).forEach { t ->
+            assertTrue(kotlin.math.abs(fill.sample(t).r - insert.fill.sample(t).r) < 1e-4f)
+        }
+    }
+
+    @Test
+    fun `色阶插色取所在那一阶的颜色`() {
+        val fill = ColorFill(
+            kind = ColorKind.STEPS,
+            colors = listOf(Rgb.Black, Rgb.White),
+            steps = 4,
+        )
+        // 0.6 落在第 3 阶（0.5..0.75），一整阶是同一种颜色
+        val insert = assertNotNull(fill.insertingColorAt(0.6f))
+        assertEquals(1, insert.index)
+        assertEquals(3, insert.fill.colors.size)
+        assertEquals(fill.sampledSteps()[2], insert.fill.colors[1])
+        assertEquals(listOf(0f, 0.6f, 1f), insert.fill.stops)
+        // 阶数不能少于颜色数量，但这里 4 阶本来就够
+        assertEquals(4, insert.fill.steps)
+    }
+
+    @Test
+    fun `插色位置按色点顺序决定`() {
+        val fill = ColorFill(
+            kind = ColorKind.GRADIENT,
+            colors = listOf(Rgb.Black, Rgb.White, Rgb.of(0xFF0000)),
+            stops = listOf(0f, 0.5f, 1f),
+        )
+        val head = assertNotNull(fill.insertingColorAt(0.1f))
+        assertEquals(1, head.index)
+        assertEquals(listOf(0f, 0.1f, 0.5f, 1f), head.fill.stops)
+        val tail = assertNotNull(fill.insertingColorAt(0.9f))
+        assertEquals(2, tail.index)
+        assertEquals(listOf(0f, 0.5f, 0.9f, 1f), tail.fill.stops)
+    }
+
+    @Test
+    fun `纯色和到上限时不能插色`() {
+        val solid = ColorFill(kind = ColorKind.SOLID, colors = listOf(Rgb.of(0x3366CC)))
+        assertNull(solid.insertingColorAt(0.5f))
+        val full = ColorFill(
+            kind = ColorKind.GRADIENT,
+            colors = List(ColorFill.MAX_COLORS) { Rgb.White },
+        )
+        assertNull(full.insertingColorAt(0.5f))
+        assertEquals(ColorFill.MAX_COLORS, full.colors.size)
     }
 
     @Test

@@ -12,7 +12,6 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -375,42 +374,46 @@ fun ImportPage(
         }
         Spacer(Modifier.height(8.dp))
 
-        // 「导入全部」用的文件列表跟着目录内容走，不必每次重组都重新映射一遍
-        val importableFiles = remember(previewableFiles) { previewableFiles.map { it.file } }
-        // 三个按钮共用同一个宽度：等分时不会因为取整出现 1px 差；按钮之间 8dp
-        BoxWithConstraints(Modifier.fillMaxWidth()) {
-            val buttonWidth = (maxWidth - 8.dp * 2) / 3f
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
+        // 当前目录里可导入的文件（按显示顺序），「全选」直接用它
+        val selectablePaths = remember(previewableFiles) { previewableFiles.map { it.path } }
+        // 左下角：清空 / 全选两个小按钮；右下角：导入选中的 N 项
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            GhostButton(
+                text = strings.clear,
+                modifier = Modifier.width(80.dp),
+                enabled = selection.isNotEmpty(),
+                height = 38.dp,
             ) {
-                GhostButton(
-                    text = strings.clear,
-                    modifier = Modifier.width(buttonWidth),
-                    enabled = selection.isNotEmpty(),
-                    height = 38.dp,
-                ) {
-                    selection = emptySet()
-                }
-                PrimaryButton(
-                    text = strings.importCount(selection.size),
-                    enabled = selection.isNotEmpty() && state.busyMessage == null,
-                    modifier = Modifier.width(buttonWidth),
-                    onClick = {
-                        val files = selection.map { File(it) }
-                        scope.launch { state.importFiles(files) }
-                    },
-                )
-                PrimaryButton(
-                    text = strings.importAll,
-                    enabled = importableFiles.isNotEmpty() && state.busyMessage == null,
-                    modifier = Modifier.width(buttonWidth),
-                    onClick = {
-                        scope.launch { state.importFiles(importableFiles) }
-                    },
-                )
+                selection = emptySet()
+                selectionAnchor = null
+                selectionBase = emptySet()
             }
+            Spacer(Modifier.width(8.dp))
+            GhostButton(
+                text = strings.selectAll,
+                modifier = Modifier.width(80.dp),
+                enabled = selectablePaths.any { it !in selection },
+                height = 38.dp,
+            ) {
+                val all = selectablePaths.toSet()
+                selection = all
+                // 全选后 Shift 连选从最后一项往回扩
+                selectionAnchor = selectablePaths.lastOrNull()
+                selectionBase = all
+            }
+            Spacer(Modifier.width(8.dp))
+            PrimaryButton(
+                text = strings.importCount(selection.size),
+                enabled = selection.isNotEmpty() && state.busyMessage == null,
+                modifier = Modifier.weight(1f),
+                onClick = {
+                    val files = selection.map { File(it) }
+                    scope.launch { state.importFiles(files) }
+                },
+            )
         }
     }
 }

@@ -21,7 +21,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.lucerna.core.util.MemoryStats
+import com.lucerna.core.AppInfo
 import com.lucerna.ui.components.FireflyLogo
 import com.lucerna.ui.components.PowerGlyph
 import com.lucerna.ui.components.RefreshGlyph
@@ -35,10 +35,11 @@ import com.lucerna.ui.state.PanelTab
 import com.lucerna.ui.theme.LucernaColors
 import com.lucerna.ui.theme.LucernaText
 import kotlin.math.abs
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.withContext
 import kotlin.time.Duration.Companion.seconds
+
+/** 面板内存占用的刷新间隔：顶部标题和设置页底部的数值都靠它更新。 */
+private val MEMORY_REFRESH_INTERVAL = 3.seconds
 
 /**
  * 状态栏弹出的主面板。
@@ -72,9 +73,16 @@ private fun PanelBody(
             tab = state.tab,
             modifier = Modifier.fillMaxSize(),
         )
+        // 顶部标题和设置页底部共用同一个内存值：每 3 秒在 IO 线程读一次进程 RSS
+        LaunchedEffect(state) {
+            while (true) {
+                state.refreshUsedMemory()
+                delay(MEMORY_REFRESH_INTERVAL)
+            }
+        }
         Column(Modifier.fillMaxSize()) {
             PanelHeader(
-                memoryMb = rememberMemoryMegabytes(),
+                memoryMb = state.usedMemoryMb,
                 onClose = { state.actions.quit() },
             )
             // 一级菜单离头部近一点，下方仍留 16dp
@@ -123,10 +131,16 @@ private fun PanelHeader(
             FireflyLogo(Modifier.size(40.dp))
             Spacer(Modifier.width(10.dp))
             Column(Modifier.weight(1f)) {
-                Text(
-                    text = strings.appName,
-                    style = LucernaText.title,
-                )
+                // 版本号跟在标题右侧，和「Lucerna」基线（底边）对齐
+                Row {
+                    Text(
+                        text = strings.appName,
+                        style = LucernaText.title,
+                        modifier = Modifier.alignByBaseline(),
+                    )
+                    Spacer(Modifier.width(12.dp))
+                    VersionLabel()
+                }
                 Text(
                     text = strings.panelSubtitle(memoryMb),
                     style = LucernaText.subtitle,
@@ -150,6 +164,17 @@ private fun PanelHeader(
             PowerGlyph(Modifier.size(15.dp))
         }
     }
+}
+
+/** 标题右侧的版本号：只有文字，不用底色 / 描边，和标题基线对齐。 */
+@Composable
+private fun RowScope.VersionLabel() {
+    Text(
+        text = AppInfo.VERSION_LABEL,
+        fontSize = 10.sp,
+        color = LucernaColors.TextTertiary,
+        modifier = Modifier.alignByBaseline(),
+    )
 }
 
 @Composable
@@ -279,17 +304,4 @@ private fun ToastOverlay(
             }
         }
     }
-}
-
-@Composable
-private fun rememberMemoryMegabytes(): Long {
-    var memory by remember { mutableStateOf(MemoryStats.usedMegabytes()) }
-    LaunchedEffect(Unit) {
-        while (true) {
-            // ps / tasklist 是进程查询，放到 IO 线程，避免每 5 秒卡一下面板
-            memory = withContext(Dispatchers.IO) { MemoryStats.usedMegabytes() }
-            delay(5.seconds)
-        }
-    }
-    return memory
 }

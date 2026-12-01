@@ -18,6 +18,28 @@ dependencies {
     testImplementation(libs.bundles.lucerna.test)
 }
 
+// MediaMP 的 mpv 原生库按平台拆成 5 个 artifact，umbrella 会把它们全部拉进 classpath。
+// macOS arm64 / x64 两个 jar 里的 dylib 文件名完全一样（libmediampv.dylib 等），
+// 而 mediamp 运行时是按「文件名」从 classpath 取资源（ClassLoader.getResourceAsStream），
+// 先命中的 jar 决定架构：ProGuard / 打包顺序一变，arm64 机器上就可能解压出 x86_64 的
+// libmediampv.dylib，报 “incompatible architecture (have 'x86_64', need 'arm64')”，视频无法预览。
+// Compose 桌面本来也只打当前系统，这里只保留当前平台的运行时。
+val mediaRuntimePlatforms = listOf("linux-x64", "macos-arm64", "macos-x64", "windows-arm64", "windows-x64")
+val hostOsName = System.getProperty("os.name").orEmpty().lowercase()
+val hostArch = System.getProperty("os.arch").orEmpty().lowercase()
+val hostMediaRuntime = when {
+    hostOsName.contains("win") -> if (hostArch.contains("aarch64")) "windows-arm64" else "windows-x64"
+    hostOsName.contains("mac") -> if (hostArch.contains("aarch64")) "macos-arm64" else "macos-x64"
+    else -> "linux-x64"
+}
+configurations.configureEach {
+    mediaRuntimePlatforms
+        .filter { it != hostMediaRuntime }
+        .forEach { suffix ->
+            exclude(group = "org.openani.mediamp", module = "mediamp-mpv-runtime-$suffix")
+        }
+}
+
 // 桌面包和热重载用的是 JavaExec（hotRun/run），同样需要能改 NSWindow 层级
 tasks.withType<JavaExec>().configureEach {
     jvmArgs(
@@ -33,12 +55,18 @@ compose.desktop {
     application {
         mainClass = "com.lucerna.app.MainKt"
 
-        // release 包默认会跑 ProGuard 压缩：它会把 JNA 自带的 native 库（libjnidispatch）
-        // 和反射用到的类裁掉，导致 com.sun.jna.NativeLibrary 初始化失败 → 壁纸层调不成桌面层级，
-        // 变成一张普通全屏窗口盖住所有 App（连全屏的 IDE 都被盖住）。
-        // 本身体积不大，直接关掉压缩，保证 release 和 debug 行为一致。
+        // release 包开启 ProGuard：压缩 + 优化 + 混淆。
+        //
+        // 规则见 proguard-rules.pro。里面按项目实际用到的动态能力逐条 keep：
+        // JNA（libjnidispatch / Structure 字段）、Room 的 *_Impl 反射查找、
+        // sqlite-bundled 与 MediaMP 的 JNI、ServiceLoader 工厂、按 Enum.name
+        // 持久化的枚举、@Serializable 模型等。少一条都可能让 release 只在
+        // 真实运行时才炸（例如壁纸层退化成普通全屏窗口盖住所有 App）。
         buildTypes.release.proguard {
-            isEnabled.set(false)
+            isEnabled.set(true)
+            optimize.set(true)
+            obfuscate.set(true)
+            configurationFiles.from(project.file("proguard-rules.pro"))
         }
 
         // macOS 菜单栏常驻程序需要隐藏 Dock 图标，并允许调整原生窗口层级。
@@ -69,6 +97,7 @@ compose.desktop {
         nativeDistributions {
             targetFormats(TargetFormat.Dmg, TargetFormat.Msi, TargetFormat.Deb)
             packageName = "Lucerna"
+            // 与设置页顶部展示的版本号保持一致：com.lucerna.core.AppInfo.VERSION
             packageVersion = "1.0.0"
             description = "灵萤 · 桌面壁纸"
             vendor = "Lucerna"

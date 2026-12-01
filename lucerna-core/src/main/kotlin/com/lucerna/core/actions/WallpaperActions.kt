@@ -24,6 +24,9 @@ interface WallpaperActions {
     fun openFileLocation(path: String)
     fun openDirectory(path: String)
 
+    /** 用户主动清理内存：清掉图片 / 首帧缓存并回收空闲堆。 */
+    fun trimMemory()
+
     /** 系统文件选择框：只允许 .json；取消或读取失败返回 null。 */
     fun openJsonFile(title: String): String?
 

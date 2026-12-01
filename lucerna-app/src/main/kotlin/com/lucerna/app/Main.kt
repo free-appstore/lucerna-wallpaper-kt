@@ -41,6 +41,27 @@ import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
 
+/**
+ * 把 AWT 焦点交给窗口里的 Compose 内容（SkiaLayer）。
+ *
+ * 只把焦点给 Window / JFrame 的话，按键事件照样能送到窗口，
+ * 但 Compose 的 onPreviewKeyEvent 收不到（预览关掉之后空格失灵就是这个原因）。
+ */
+private fun focusComposeContent(window: java.awt.Window) {
+    val target = findSkiaLayer(window) ?: window
+    if (target.isShowing) target.requestFocusInWindow()
+}
+
+private fun findSkiaLayer(component: java.awt.Component): java.awt.Component? {
+    if (component is org.jetbrains.skiko.SkiaLayer) return component
+    if (component is java.awt.Container) {
+        for (child in component.components) {
+            findSkiaLayer(child)?.let { return it }
+        }
+    }
+    return null
+}
+
 private const val PANEL_WIDTH = 392
 
 /** 高度正好容纳「色彩」页：头部 66 + 菜单上 8 + 分页 36 + 菜单下 16 + 页内容 610 + 下 16。 */
@@ -138,19 +159,22 @@ fun main(args: Array<String>) {
         fun focusPanelWindow() {
             val window = panelWindow ?: return
             if (!window.isShowing) return
-            MacNative.activateApp()
-            window.toFront()
-            window.requestFocus()
-            window.requestFocusInWindow()
+            // 1) 让 AppKit 把窗口设成 key window（并激活 App）；
+            // 2) 再把 AWT 焦点交给窗口里的 Compose 内容。
+            //    只做第一步的话焦点会落在 JFrame 上，按键到不了 Compose 的 onPreviewKeyEvent。
+            MacNative.makeKeyAndOrderFront(window)
+            focusComposeContent(window)
         }
 
         /** 预览窗口销毁需要一点时间，焦点可能晚一两帧才回得来，失败就重试几次。 */
         fun restorePanelFocus() {
             panelScope.launch {
-                repeat(6) {
+                // 预览窗口还在销毁时抢焦点会被系统忽略：等它关掉再要 key window
+                delay(40.milliseconds)
+                repeat(8) {
                     if (!panelOpen || !panelVisible) return@launch
                     focusPanelWindow()
-                    delay(35.milliseconds)
+                    delay(45.milliseconds)
                     if (panelWindow?.isFocused == true) return@launch
                 }
             }
@@ -249,10 +273,9 @@ fun main(args: Array<String>) {
                         return@repeat
                     }
                     if (window.isShowing) {
-                        MacNative.activateApp()
-                        window.toFront()
-                        window.requestFocus()
-                        window.requestFocusInWindow()
+                        MacNative.makeKeyAndOrderFront(window)
+                        // 焦点要落在 Compose 内容上，否则空格 / Esc 到不了面板
+                        focusComposeContent(window)
                     }
                     delay(60.milliseconds)
                     if (window.isFocused && panelOpen) {
@@ -347,7 +370,8 @@ fun main(args: Array<String>) {
                 onPreviewKeyEvent = { event ->
                     when {
                         event.type == KeyEventType.KeyDown && event.key == Key.Escape -> {
-                            hidePanel()
+                            // 预览开着时 Esc 先关预览（面板可能还握着键盘焦点），没预览才收起面板
+                            if (previewSession != null) closePreview() else hidePanel()
                             true
                         }
                         // 「我的」页按空格预览：悬停的卡片 > 当前壁纸 > 当前分类第一项；
@@ -383,6 +407,9 @@ fun main(args: Array<String>) {
                     window.addWindowFocusListener(object : WindowFocusListener {
                         override fun windowGainedFocus(event: WindowEvent?) {
                             panelHasFocused = true
+                            // 窗口重新拿到焦点时，AWT 焦点可能落在 JFrame 上：
+                            // 再把焦点交给 Compose 内容，空格 / Esc 才能继续用
+                            windowScope.launch { focusComposeContent(window) }
                         }
 
                         override fun windowLostFocus(event: WindowEvent?) {
@@ -460,9 +487,9 @@ fun main(args: Array<String>) {
                     LaunchedEffect(window) {
                         window.background = java.awt.Color(0, 0, 0, 0)
                         window.isResizable = false
-                        window.toFront()
-                        window.requestFocus()
-                        MacNative.activateApp()
+                        MacNative.makeKeyAndOrderFront(window)
+                        // 预览窗口也要拿到 Compose 焦点：空格 / Esc 由这个窗口自己处理
+                        focusComposeContent(window)
                     }
                     LucernaTheme(state.settings.appearance) {
                         CompositionLocalProvider(

@@ -177,6 +177,13 @@ class AppController(
         SystemIntegration.openDirectory(path)
     }
 
+    override fun trimMemory() {
+        // 清缓存本身很快；System.gc() 走 ExplicitGCInvokesConcurrent，只是发起一次并发回收，
+        // 不会把界面卡住。和面板关闭时的定时回收执行的是同一套逻辑，只是这里不设堆阈值。
+        runCatching { MemoryTrim.trim(forceGc = true) }
+            .onFailure { log("trim memory failed: ${it.message}") }
+    }
+
     override fun openJsonFile(title: String): String? = SystemIntegration.openJsonFile(title)
 
     override fun saveJsonFile(title: String, suggestedName: String, content: String): Boolean =

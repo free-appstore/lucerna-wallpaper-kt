@@ -3,6 +3,7 @@ package com.lucerna.ui
 import androidx.compose.foundation.layout.size
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsEnabled
@@ -20,13 +21,15 @@ import androidx.compose.ui.test.percentOffset
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performMouseInput
-import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.rightClick
 import androidx.compose.ui.test.swipeUp
 import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.test.runComposeUiTest
 import androidx.compose.ui.unit.dp
+import com.lucerna.core.AppInfo
 import com.lucerna.core.actions.WallpaperActions
 import com.lucerna.core.media.Importer
 import com.lucerna.core.model.Appearance
@@ -49,12 +52,14 @@ import com.lucerna.ui.state.PanelTab
 import com.lucerna.ui.theme.LucernaTheme
 import java.io.File
 import java.nio.file.Files
+import kotlin.math.abs
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlin.test.Test
 import kotlin.test.assertContains
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
@@ -524,6 +529,160 @@ class PanelSmokeTest {
     }
 
     @Test
+    fun `删除选中的颜色不会少于最小值`() {
+        val root = Files.createTempDirectory("lucerna-ui-color-delete").toFile()
+        val paths = AppPaths.at(root).also { it.ensure() }
+        val db = LucernaDb.inMemory()
+        val library = db.libraryStore
+        val state = LucernaState(paths, db.settingsStore, library, RecordingActions(), Importer(paths, library))
+
+        // 渐变 / 色阶至少 2 色：3 个颜色时删掉中间那个，选中下标回到新的范围
+        state.updateColorDraft(
+            ColorFill(
+                kind = ColorKind.GRADIENT,
+                colors = listOf(Rgb.of(0xFF0000), Rgb.of(0x00FF00), Rgb.of(0x0000FF)),
+            ),
+        )
+        state.selectedColorIndex = 2
+        assertTrue(state.removeSelectedColor())
+        assertEquals(2, state.colorDraft.colors.size)
+        assertEquals(listOf(Rgb.of(0xFF0000), Rgb.of(0x00FF00)), state.colorDraft.colors)
+        assertEquals(1, state.selectedColorIndex)
+
+        // 到下限后再删无效，颜色列表原样不动
+        assertFalse(state.removeSelectedColor())
+        assertEquals(2, state.colorDraft.colors.size)
+
+        // 纯色只有 1 个颜色，任何情况下都不能删
+        state.updateColorDraft(ColorFill(kind = ColorKind.SOLID, colors = listOf(Rgb.of(0x3366CC))))
+        assertFalse(state.removeSelectedColor())
+        assertEquals(1, state.colorDraft.colors.size)
+    }
+
+    @Test
+    fun `预览色点和颜色色块选中后按删除键可以删色`() = runComposeUiTest {
+        val root = Files.createTempDirectory("lucerna-ui-color-key").toFile()
+        val paths = AppPaths.at(root).also { it.ensure() }
+        val db = LucernaDb.inMemory()
+        val library = db.libraryStore
+        val state = LucernaState(paths, db.settingsStore, library, RecordingActions(), Importer(paths, library))
+        state.updateColorDraft(
+            ColorFill(
+                kind = ColorKind.GRADIENT,
+                colors = listOf(
+                    Rgb.of(0xFF0000),
+                    Rgb.of(0x00FF00),
+                    Rgb.of(0x0000FF),
+                    Rgb.of(0xFFFF00),
+                ),
+                angle = 0f,
+            ),
+        )
+        state.selectTab(PanelTab.COLOR)
+
+        setContent {
+            LucernaTheme {
+                LucernaPanel(
+                    state = state,
+                    modifier = Modifier.size(392.dp, 752.dp),
+                )
+            }
+        }
+
+        // 预览：0° 时第 3 个色点在轴上的 2/3 处，点中它再按 Delete
+        val preview = onNodeWithContentDescription("颜色预览")
+        preview.performMouseInput {
+            val inset = 11.dp.toPx()
+            moveTo(Offset(inset + (width - inset * 2f) * (2f / 3f), centerY))
+            press()
+            release()
+        }
+        waitForIdle()
+        assertEquals(2, state.selectedColorIndex)
+        preview.performKeyInput { pressKey(Key.Delete) }
+        waitForIdle()
+        assertEquals(3, state.colorDraft.colors.size)
+        assertEquals(
+            listOf(Rgb.of(0xFF0000), Rgb.of(0x00FF00), Rgb.of(0xFFFF00)),
+            state.colorDraft.colors,
+        )
+
+        // 颜色列表：点第二个色块选中，再按 Backspace
+        onNodeWithContentDescription("颜色 2").performClick()
+        waitForIdle()
+        assertEquals(1, state.selectedColorIndex)
+        onNodeWithContentDescription("颜色 2").performKeyInput { pressKey(Key.Backspace) }
+        waitForIdle()
+        assertEquals(2, state.colorDraft.colors.size)
+
+        // 只剩 2 个颜色：再按删除键不会继续删
+        onNodeWithContentDescription("颜色 1").performKeyInput { pressKey(Key.Delete) }
+        waitForIdle()
+        assertEquals(2, state.colorDraft.colors.size)
+
+        // 焦点在色值输入框里时，Backspace 只删字符，不会把颜色删掉
+        onNodeWithText("FFFF00").performClick()
+        onNodeWithText("FFFF00").performKeyInput { pressKey(Key.Backspace) }
+        waitForIdle()
+        assertEquals(2, state.colorDraft.colors.size)
+    }
+
+    @Test
+    fun `点击预览线条会在那个位置新增颜色`() = runComposeUiTest {
+        val root = Files.createTempDirectory("lucerna-ui-color-insert").toFile()
+        val paths = AppPaths.at(root).also { it.ensure() }
+        val db = LucernaDb.inMemory()
+        val library = db.libraryStore
+        val state = LucernaState(paths, db.settingsStore, library, RecordingActions(), Importer(paths, library))
+        state.updateColorDraft(
+            ColorFill(
+                kind = ColorKind.GRADIENT,
+                colors = listOf(Rgb.of(0xFF0000), Rgb.of(0x0000FF)),
+                angle = 0f,
+            ),
+        )
+        state.selectTab(PanelTab.COLOR)
+
+        setContent {
+            LucernaTheme {
+                LucernaPanel(
+                    state = state,
+                    modifier = Modifier.size(392.dp, 752.dp),
+                )
+            }
+        }
+
+        // 0° 时线条就是预览的水平中线：在 25% 处单击
+        val preview = onNodeWithContentDescription("颜色预览")
+        preview.performMouseInput {
+            val inset = 11.dp.toPx()
+            moveTo(Offset(inset + (width - inset * 2f) * 0.25f, centerY))
+            press()
+            release()
+        }
+        waitForIdle()
+
+        assertEquals(3, state.colorDraft.colors.size)
+        assertEquals(1, state.selectedColorIndex)
+        // 新颜色就是那个位置原本的颜色：红 → 蓝 在 25% 处是 (0.75, 0, 0.25)
+        val inserted = state.colorDraft.colors[1]
+        assertTrue(abs(inserted.r - 0.75f) < 0.01f, "插入的颜色应取自线条，实际 $inserted")
+        assertTrue(abs(inserted.b - 0.25f) < 0.01f, "插入的颜色应取自线条，实际 $inserted")
+        assertEquals(0f, state.colorDraft.stops.first())
+        assertTrue(abs(state.colorDraft.stops[1] - 0.25f) < 0.01f, "新色点应落在点击的位置")
+        assertEquals(1f, state.colorDraft.stops.last())
+
+        // 线条之外的空白单击（没有拖动）不会加色
+        preview.performMouseInput {
+            moveTo(Offset(centerX, 20.dp.toPx()))
+            press()
+            release()
+        }
+        waitForIdle()
+        assertEquals(3, state.colorDraft.colors.size)
+    }
+
+    @Test
     fun `添加并应用会把色彩存进我的色彩列表`() {
         val root = Files.createTempDirectory("lucerna-ui-colors").toFile()
         val paths = AppPaths.at(root).also { it.ensure() }
@@ -706,17 +865,61 @@ class PanelSmokeTest {
         assertEquals(2f, state.settings.videoSpeed)
         assertEquals(listOf(2f), actions.videoSpeeds)
 
-        // 存储分组在设置页底部，懒加载列表要先滚过去才会组合出来
-        onNode(hasScrollAction()).performScrollToNode(hasText("打开"))
-        // 滚到底部时，最后一张卡片距面板底部也是 16dp（卡片自身内边距 12dp）。
-        // 卡片最后一行里的「打开」按钮是该行最高的元素，底边正好压在卡片内容底边上。
-        val lastOpen = onAllNodesWithText("打开")[1]
-        lastOpen.performScrollTo()
+        // 「清理内存」是设置页最后一项，懒加载列表要先滚过去才会组合出来
+        onNode(hasScrollAction()).performScrollToNode(hasText("清理内存"))
         onNode(hasScrollAction()).performTouchInput {
             swipeUp(startY = bottom - 1f, endY = bottom - 3000f)
         }
         waitForIdle()
-        assertEquals(724f, lastOpen.getUnclippedBoundsInRoot().bottom.value, 1f)
+        // 滚到底部时，最后一张卡片距面板底部也是 16dp；卡片内边距 4dp，
+        // 所以整行（含自身 9dp 内边距）的底边压在这张卡片的内容底边上。
+        val lastRow = onNodeWithContentDescription("清理内存")
+        assertEquals(732f, lastRow.getUnclippedBoundsInRoot().bottom.value, 1f)
+    }
+
+    @Test
+    fun `面板顶部显示版本号并且设置页底部可以清理内存`() = runComposeUiTest {
+        val root = Files.createTempDirectory("lucerna-ui-clear-memory").toFile()
+        val paths = AppPaths.at(root).also { it.ensure() }
+        val actions = RecordingActions()
+        val db = LucernaDb.inMemory()
+        val library = db.libraryStore
+        val state = LucernaState(
+            paths = paths,
+            settingsStore = db.settingsStore,
+            libraryStore = library,
+            actions = actions,
+            importer = Importer(paths, library),
+        )
+        state.selectTab(PanelTab.SETTINGS)
+
+        setContent {
+            LucernaTheme {
+                LucernaPanel(
+                    state = state,
+                    modifier = Modifier.size(392.dp, 752.dp),
+                )
+            }
+        }
+
+        // 版本号是纯文字，跟在面板标题「Lucerna」右侧 12dp，并且和标题 baseline 对齐
+        val titleBounds = onNodeWithText("Lucerna").getUnclippedBoundsInRoot()
+        val versionBounds = onNodeWithText(AppInfo.VERSION_LABEL).getUnclippedBoundsInRoot()
+        assertEquals(12f, versionBounds.left.value - titleBounds.right.value, 0.5f)
+        // 字号不同，baseline 对齐后两者底边只相差字体 descent
+        assertEquals(titleBounds.bottom.value, versionBounds.bottom.value, 3f)
+
+        // 清理内存和语言入口一样是整行可点的卡片，滚到底部才会组合出来
+        onNode(hasScrollAction()).performScrollToNode(hasText("清理内存"))
+        // 顶部标题和设置页底部的内存值来自同一个状态，两处显示完全一致
+        val memoryText = state.strings.formatMemory(state.usedMemoryMb)
+        onNodeWithText(state.strings.panelSubtitle(state.usedMemoryMb), substring = true).assertExists()
+        onNodeWithText(memoryText).assertExists()
+        onNodeWithContentDescription("清理内存").performClick()
+
+        assertEquals(1, actions.memoryTrimCalls)
+        assertEquals("已清理内存", state.toast)
+        onNodeWithText("已清理内存").assertExists()
     }
 
     @Test
@@ -1036,6 +1239,8 @@ class PanelSmokeTest {
         )
         val browseDir = Files.createTempDirectory("lucerna-ui-import-space-files").toFile()
         val photo = File(browseDir, "photo.png").apply { writeText("x") }
+        // 第二个文件让「全选」有多项可选；大小不同，避免列表里出现两个 "1 B"
+        val photo2 = File(browseDir, "photo2.png").apply { writeText("0123456789") }
         state.rememberImportDir(browseDir)
         state.selectTab(PanelTab.IMPORT)
 
@@ -1062,16 +1267,22 @@ class PanelSmokeTest {
         assertEquals(listOf(photo.absolutePath), previews.single().items.map { it.path })
         assertEquals(WallpaperType.IMAGE, previews.single().item.type)
 
-        // 底部三个按钮等宽等高
+        // 左下角是「清空」「全选」两个窄按钮，右下角是导入按钮
         val clearButton = onNodeWithText("清空").getUnclippedBoundsInRoot()
+        val selectAllButton = onNodeWithText("全选").getUnclippedBoundsInRoot()
         val importButton = onNodeWithText("导入 1 项").getUnclippedBoundsInRoot()
-        val importAllButton = onNodeWithText("导入全部").getUnclippedBoundsInRoot()
-        val importWidth = (importButton.right - importButton.left).value
-        val importHeight = (importButton.bottom - importButton.top).value
-        assertEquals(importWidth, (clearButton.right - clearButton.left).value, 0.5f)
-        assertEquals(importHeight, (clearButton.bottom - clearButton.top).value, 0.5f)
-        assertEquals(importWidth, (importAllButton.right - importAllButton.left).value, 0.5f)
-        assertEquals(importHeight, (importAllButton.bottom - importAllButton.top).value, 0.5f)
+        val smallWidth = (clearButton.right - clearButton.left).value
+        val buttonHeight = (clearButton.bottom - clearButton.top).value
+        // 两个小按钮等宽等高，导入按钮更高更宽、贴右边
+        assertEquals(smallWidth, (selectAllButton.right - selectAllButton.left).value, 0.5f)
+        assertEquals(buttonHeight, (selectAllButton.bottom - selectAllButton.top).value, 0.5f)
+        assertEquals(buttonHeight, (importButton.bottom - importButton.top).value, 0.5f)
+        assertEquals(38f, buttonHeight, 0.5f)
+        assertEquals(16f, clearButton.left.value, 0.5f)
+        assertEquals(clearButton.right.value + 8f, selectAllButton.left.value, 0.5f)
+        assertEquals(selectAllButton.right.value + 8f, importButton.left.value, 0.5f)
+        assertEquals(376f, importButton.right.value, 0.5f)
+        assertTrue((importButton.right - importButton.left).value > smallWidth)
         // 底栏和面板底部同样留 16dp
         assertEquals(736f, importButton.bottom.value, 0.5f)
 
@@ -1087,6 +1298,20 @@ class PanelSmokeTest {
         waitForIdle()
         assertEquals(3, previews.size)
         assertEquals(listOf(photo.absolutePath), previews.last().items.map { it.path })
+
+        // 全选：目录里可导入的文件一次性全选中，导入按钮跟着变成 2 项
+        onNodeWithText("全选").performClick()
+        waitForIdle()
+        assertEquals(
+            setOf(photo.absolutePath, photo2.absolutePath),
+            state.importPreviewTargets.map { it.file.absolutePath }.toSet(),
+        )
+        onNodeWithText("导入 2 项").assertExists()
+        // 清空：回到一个都没选的状态
+        onNodeWithText("清空").performClick()
+        waitForIdle()
+        assertTrue(state.importPreviewTargets.isEmpty())
+        onNodeWithText("导入 0 项").assertExists()
     }
 
     @Test
@@ -1136,6 +1361,7 @@ private class RecordingActions : WallpaperActions {
     val videoSpeeds = mutableListOf<Float>()
     var jsonToOpen: String? = null
     val savedJson = mutableListOf<Pair<String, String>>()
+    var memoryTrimCalls = 0
 
     override fun applyLibrary(item: WallpaperItem) {
         appliedItems += item
@@ -1166,6 +1392,10 @@ private class RecordingActions : WallpaperActions {
     }
 
     override fun openDirectory(path: String) = Unit
+    override fun trimMemory() {
+        memoryTrimCalls++
+    }
+
     override fun openJsonFile(title: String): String? = jsonToOpen
     override fun saveJsonFile(title: String, suggestedName: String, content: String): Boolean {
         savedJson += suggestedName to content
