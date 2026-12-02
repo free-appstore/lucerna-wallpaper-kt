@@ -12,5 +12,5 @@ object AppInfo {
     const val VERSION = "1.0.0"
 
     /** 界面上显示的版本号，带 v 前缀。 */
-    const val VERSION_LABEL = "v" + VERSION
+    const val VERSION_LABEL = "v$VERSION"
 }

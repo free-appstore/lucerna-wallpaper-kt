@@ -18,8 +18,11 @@ import com.lucerna.ui.i18n.TranslationKeys
 import com.lucerna.ui.preview.COLOR_PREVIEW_HEIGHT
 import com.lucerna.ui.preview.COLOR_PREVIEW_WIDTH
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -99,11 +102,17 @@ sealed interface PendingLanguageChange {
     ) : PendingLanguageChange
 }
 
-/** 设置页里当前显示的语言子页面。 */
-enum class LanguagePage {
-    NONE,
-    LIST,
-    EDITOR,
+/**
+ * 设置页当前显示的子页面。
+ *
+ * 同一时间只显示一个：[LANGUAGE_LIST] / [LANGUAGE_EDITOR] 是语言的两级页面，
+ * [FORMATS] 是「壁纸」分组里的格式支持页，[ROOT] 是设置根页面。
+ */
+enum class SettingsSubpage {
+    ROOT,
+    LANGUAGE_LIST,
+    LANGUAGE_EDITOR,
+    FORMATS,
 }
 
 /** 语言列表里的一行。 */
@@ -195,12 +204,21 @@ class LucernaState(
 
     private val thumbnailMutex = Mutex()
 
+    /**
+     * 导入、抽帧这类会跨分页继续跑的后台任务挂在这里。
+     *
+     * 不能用页面的 `rememberCoroutineScope`：导入完成会切到「我的」，ImportPage 随即
+     * 被销毁，页面作用域一取消，导入协程后面的抽帧就再也不会执行——视频卡片会一直
+     * 停在黑色占位图上（数据库里 thumbnail 永远是 null）。
+     */
+    private val backgroundScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+
     /** 当前语言对应的文案；提示与导入进度都用它。语言切换后整块面板跟着重组。 */
     var strings by mutableStateOf(buildStrings(settings, null))
         private set
 
-    /** 设置页里当前的语言子页面。 */
-    var languagePage by mutableStateOf(LanguagePage.NONE)
+    /** 设置页里当前显示的子页面，见 [SettingsSubpage]。 */
+    var subpage by mutableStateOf(SettingsSubpage.ROOT)
         private set
 
     /** 正在编辑的自定义语言；为空表示不在编辑页。 */
@@ -296,8 +314,8 @@ class LucernaState(
     fun selectTab(next: PanelTab) {
         // 正在编辑保存的色彩：必须先点「取消」或「修改」回到「我的」，不能直接切走
         if (colorEdit != null && next != PanelTab.COLOR) return
-        // 离开设置页时把语言子页面收起来，下次进来从设置根页面开始
-        if (next != PanelTab.SETTINGS) closeLanguagePage()
+        // 离开设置页时把子页面收起来，下次进来从设置根页面开始
+        if (next != PanelTab.SETTINGS) closeSubpage()
         tab = next
     }
 
@@ -443,7 +461,7 @@ class LucernaState(
         val pending = pendingRemoval ?: return
         pendingRemoval = null
         if (pending is PendingRemoval.Item) {
-            deleteLibraryFiles(paths, pending.item)
+            deleteLibraryFiles(pending.item)
         }
     }
 
@@ -665,14 +683,21 @@ class LucernaState(
 
     /** 打开语言列表页。 */
     fun openLanguagePage() {
-        languagePage = LanguagePage.LIST
+        subpage = SettingsSubpage.LANGUAGE_LIST
         languageDraft = null
         clearLanguagePreview()
     }
 
-    /** 收起语言子页面，回到设置根页面。 */
-    fun closeLanguagePage() {
-        languagePage = LanguagePage.NONE
+    /** 打开「格式支持」页：只读的一个子页面，草稿和语言预览都不需要保留。 */
+    fun openFormatPage() {
+        subpage = SettingsSubpage.FORMATS
+        languageDraft = null
+        clearLanguagePreview()
+    }
+
+    /** 收起子页面，回到设置根页面。 */
+    fun closeSubpage() {
+        subpage = SettingsSubpage.ROOT
         languageDraft = null
         clearLanguagePreview()
     }
@@ -690,7 +715,7 @@ class LucernaState(
         finalizePendingRemoval()
         languageDraft = null
         languagePreview = null
-        if (languagePage == LanguagePage.EDITOR) languagePage = LanguagePage.LIST
+        if (subpage == SettingsSubpage.LANGUAGE_EDITOR) subpage = SettingsSubpage.LANGUAGE_LIST
         settings = settings.copy(
             language = custom?.base ?: builtIn!!,
             activeLanguageId = id,
@@ -714,7 +739,7 @@ class LucernaState(
             savedName = "",
             savedValues = values,
         )
-        languagePage = LanguagePage.EDITOR
+        subpage = SettingsSubpage.LANGUAGE_EDITOR
         clearLanguagePreview()
     }
 
@@ -731,7 +756,7 @@ class LucernaState(
             savedName = language.name,
             savedValues = values,
         )
-        languagePage = LanguagePage.EDITOR
+        subpage = SettingsSubpage.LANGUAGE_EDITOR
         clearLanguagePreview()
     }
 
@@ -826,7 +851,7 @@ class LucernaState(
         persistSettings()
         languagePreview = null
         languageDraft = null
-        languagePage = LanguagePage.LIST
+        subpage = SettingsSubpage.LANGUAGE_LIST
         refreshStrings()
         toast = if (draft.isNew) strings.languageAdded(name) else strings.languageSaved(name)
     }
@@ -835,7 +860,7 @@ class LucernaState(
     fun closeLanguageEditor() {
         languageDraft = null
         clearLanguagePreview()
-        languagePage = LanguagePage.LIST
+        subpage = SettingsSubpage.LANGUAGE_LIST
     }
 
     /** 删除自定义语言；底部提示可以撤销。 */
@@ -854,7 +879,7 @@ class LucernaState(
         persistSettings()
         languageDraft = null
         languagePreview = null
-        languagePage = LanguagePage.LIST
+        subpage = SettingsSubpage.LANGUAGE_LIST
         refreshStrings()
         pendingLanguageChange = PendingLanguageChange.Delete(language, index, wasActive)
         toast = strings.languageDeleted(language.name)
@@ -984,6 +1009,17 @@ class LucernaState(
     fun rememberImportDir(dir: File) {
         settings = settings.copy(importDir = dir.absolutePath)
         persistSettings()
+    }
+
+    /**
+     * 从界面触发导入。
+     *
+     * 任务挂在 [backgroundScope] 上而不是调用方的页面作用域：导入结束后会切到「我的」，
+     * 那一页一销毁，页面作用域连同「生成视频缩略图」一起被取消。
+     */
+    fun importFilesInBackground(files: List<File>) {
+        if (files.isEmpty()) return
+        backgroundScope.launch { importFiles(files) }
     }
 
     /** 导入文件，内部切到 IO 线程；进度通过 [busyMessage] 显示。 */

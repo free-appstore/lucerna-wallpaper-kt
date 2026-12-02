@@ -121,7 +121,7 @@ private fun hsvToRgb(hue: Float, saturation: Float, value: Float): Rgb {
     val chroma = value * saturation
     val second = chroma * (1f - abs(h % 2f - 1f))
     val base = value - chroma
-    val (r, g, b) = when {
+    val [r, g, b] = when {
         h < 1f -> Triple(chroma, second, 0f)
         h < 2f -> Triple(second, chroma, 0f)
         h < 3f -> Triple(0f, chroma, second)

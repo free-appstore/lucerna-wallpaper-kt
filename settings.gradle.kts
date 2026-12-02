@@ -2,6 +2,8 @@
 
 rootProject.name = "lucerna-wallpaper-kt"
 
+enableFeaturePreview("TYPESAFE_PROJECT_ACCESSORS")
+
 pluginManagement {
     repositories {
         google {

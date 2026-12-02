@@ -9,7 +9,7 @@ import java.awt.image.BufferedImage
 import java.io.File
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
-import java.util.UUID
+import java.util.*
 import java.util.concurrent.Executors
 import javax.imageio.ImageIO
 import javax.imageio.ImageReader
@@ -154,7 +154,7 @@ class Importer(
 }
 
 /** 删除图库条目对应的媒体与缩略图，失败只忽略。 */
-fun deleteLibraryFiles(paths: AppPaths, item: WallpaperItem) {
+fun deleteLibraryFiles(item: WallpaperItem) {
     runCatching { Files.deleteIfExists(File(item.path).toPath()) }
     item.thumbnail?.let { runCatching { Files.deleteIfExists(File(it).toPath()) } }
 }

@@ -14,7 +14,6 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -44,8 +43,11 @@ private val MEMORY_REFRESH_INTERVAL = 3.seconds
 /**
  * 状态栏弹出的主面板。
  *
- * 尺寸固定为 392×752（正好装下「色彩」页），四周留出 1px 半透明描边和一圈阴影；
+ * 尺寸固定为 392×752（正好装下「色彩」页），四周留出 1px 半透明描边；
  * 分页内容自行排布，面板本身不滚动。
+ *
+ * 不要在这里加 [androidx.compose.ui.draw.shadow]：面板窗口是透明的，尺寸又和面板完全一致，
+ * 阴影的直边会被窗口裁掉，只有四个圆角外会露出灰色半透明残影。
  */
 @Composable
 fun LucernaPanel(
@@ -65,7 +67,6 @@ private fun PanelBody(
     Box(
         modifier = modifier
             .fillMaxSize()
-            .shadow(28.dp, RoundedCornerShape(18.dp), clip = false)
             .clip(RoundedCornerShape(18.dp)),
     ) {
         // 每个分页有自己的一套渐变配色与光晕位置，切换时颜色和角度一起补间

@@ -245,7 +245,7 @@ private fun WallpaperCard(
                         modifier = Modifier.fillMaxSize(),
                     )
                 } else {
-                    VideoPlaceholder(item)
+                    VideoPlaceholder()
                 }
                 Box(
                     modifier = Modifier
@@ -271,18 +271,6 @@ private fun WallpaperCard(
                         onClick = onRemove,
                         modifier = Modifier.align(Alignment.TopEnd).padding(7.dp),
                     )
-                } else if (item.type == WallpaperType.VIDEO) {
-                    Box(
-                        modifier = Modifier
-                            .align(Alignment.TopEnd)
-                            .padding(7.dp)
-                            .size(20.dp)
-                            .clip(CircleShape)
-                            .background(Color(0x99000000)),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        PlayGlyph(Modifier.size(8.dp), color = LucernaColors.TextOnScrim)
-                    }
                 }
             }
         }
@@ -362,9 +350,7 @@ private fun fileMeta(item: WallpaperItem): String = buildList {
 
 /** 视频没有缩略图时用的一张小插画。 */
 @Composable
-private fun VideoPlaceholder(
-    item: WallpaperItem,
-) {
+private fun VideoPlaceholder() {
     Box(
         modifier = Modifier
             .fillMaxSize()

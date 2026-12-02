@@ -6,7 +6,7 @@ compose-multiplatform = "1.13.0"
 dd-plist = "1.31"
 jna = "5.19.1"
 junit = "4.13.2"
-kotlin = "2.4.21"
+kotlin = "2.5.0"
 kotlinx-coroutines = "1.11.0"
 kotlinx-serialization = "1.13.0"
 mediamp = "0.5.3"
@@ -22,6 +22,7 @@ junit = { group = "junit", name = "junit", version.ref = "junit" }
 androidx-lifecycle-viewmodelCompose = { group = "org.jetbrains.androidx.lifecycle", name = "lifecycle-viewmodel-compose", version.ref = "androidx-lifecycle" }
 androidx-lifecycle-runtimeCompose = { group = "org.jetbrains.androidx.lifecycle", name = "lifecycle-runtime-compose", version.ref = "androidx-lifecycle" }
 
+compose-desktop = { group = "org.jetbrains.compose.desktop", name = "desktop", version.ref = "compose-multiplatform" }
 compose-runtime = { group = "org.jetbrains.compose.runtime", name = "runtime", version.ref = "compose-multiplatform" }
 compose-foundation = { group = "org.jetbrains.compose.foundation", name = "foundation", version.ref = "compose-multiplatform" }
 compose-material3 = { group = "org.jetbrains.compose.material3", name = "material3", version.ref = "compose-material3" }
@@ -61,12 +62,15 @@ lucerna-core = [
 ]
 
 lucerna-media = [
+    "compose-desktop",
     "mediamp-all",
     "coil-compose",
-    "kotlinx-coroutines-core"
+    "kotlinx-coroutines-core",
+    "jna"
 ]
 
 lucerna-ui = [
+    "compose-desktop",
     "compose-runtime",
     "compose-foundation",
     "compose-material3",
@@ -80,6 +84,7 @@ lucerna-ui = [
 ]
 
 lucerna-app = [
+    "compose-desktop",
     "jna",
     "jna-platform",
     "dd-plist",

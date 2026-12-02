@@ -5,7 +5,6 @@ import kotlinx.serialization.json.*
 /**
  * 自定义语言的导入 / 导出。
  *
- * 导入是**合并**语义：只读取 JSON 对象里存在、且属于 [knownKeys] 的字符串值，
  * 其它 key（拼错、未知、非字符串）和缺失的 key 都保持原值不变。
  */
 object LanguageJson {
@@ -27,7 +26,7 @@ object LanguageJson {
             ?: return null
         val values = current.toMutableMap()
         var imported = 0
-        root.forEach { (key, element) ->
+        root.forEach { [key, element] ->
             if (key !in knownKeys) return@forEach
             val value = element as? JsonPrimitive ?: return@forEach
             if (!value.isString) return@forEach

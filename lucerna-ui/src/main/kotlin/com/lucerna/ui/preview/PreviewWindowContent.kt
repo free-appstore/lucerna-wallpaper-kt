@@ -2,7 +2,6 @@
 
 package com.lucerna.ui.preview
 
-import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -37,6 +36,7 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.rememberSliderState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -100,6 +100,7 @@ import com.lucerna.ui.components.VideoGlyph
 import com.lucerna.ui.i18n.LocalStrings
 import com.lucerna.ui.i18n.Strings
 import com.lucerna.ui.theme.LucernaColors
+import com.lucerna.ui.theme.animateThemeColorAsState
 import java.awt.KeyEventDispatcher
 import java.awt.KeyboardFocusManager
 import java.awt.MouseInfo
@@ -570,7 +571,7 @@ private fun PreviewThumbnail(
     selected: Boolean,
     onClick: () -> Unit,
 ) {
-    val borderColor by animateColorAsState(
+    val borderColor by animateThemeColorAsState(
         targetValue = if (selected) LucernaColors.Accent else Color.Transparent,
         animationSpec = tween(durationMillis = 140),
         label = "thumbnailBorder",
@@ -661,12 +662,12 @@ private fun ClosePreviewButton(
 ) {
     val interactionSource = remember { MutableInteractionSource() }
     val hovered by interactionSource.collectIsHoveredAsState()
-    val background by animateColorAsState(
+    val background by animateThemeColorAsState(
         targetValue = if (hovered) LucernaColors.Danger else LucernaColors.ControlSurface,
         animationSpec = tween(durationMillis = 80),
         label = "closeBackground",
     )
-    val glyphColor by animateColorAsState(
+    val glyphColor by animateThemeColorAsState(
         targetValue = if (hovered) LucernaColors.OnAccent else LucernaColors.TextSecondary,
         animationSpec = tween(durationMillis = 80),
         label = "closeGlyph",
@@ -777,6 +778,9 @@ private fun VideoBottomControls(
     } else {
         0f
     }
+    // M3 1.13 起 value 版本的 Slider 已废弃：进度由播放器 / 拖动共同驱动，同步回 SliderState
+    val progressState = rememberSliderState(value = progress, trackRange = 0f..1f)
+    progressState.value = progress
 
     LaunchedEffect(dragging, duration) {
         if (!dragging || duration <= 0L) {
@@ -837,7 +841,7 @@ private fun VideoBottomControls(
                     .onGloballyPositioned { sliderBounds = it.boundsInWindow() },
             ) {
                 Slider(
-                    value = progress,
+                    state = progressState,
                     onValueChange = { value ->
                         if (duration > 0L) {
                             dragging = true

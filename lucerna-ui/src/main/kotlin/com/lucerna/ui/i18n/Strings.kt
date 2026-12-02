@@ -108,6 +108,13 @@ object TranslationKeys {
     const val SECTION_LANGUAGE = "SECTION_LANGUAGE"
     const val SECTION_STORAGE = "SECTION_STORAGE"
 
+    // ---- 「壁纸」分组里的格式支持子页面 ----
+    const val FORMAT_SUPPORT = "FORMAT_SUPPORT"
+    const val FORMAT_SUPPORT_HINT = "FORMAT_SUPPORT_HINT"
+    const val FORMAT_SUPPORT_SUMMARY = "FORMAT_SUPPORT_SUMMARY"
+    const val FORMAT_IMAGE_TITLE = "FORMAT_IMAGE_TITLE"
+    const val FORMAT_VIDEO_TITLE = "FORMAT_VIDEO_TITLE"
+
     const val MENU_BAR_ICON = "MENU_BAR_ICON"
     const val MENU_BAR_ICON_HINT = "MENU_BAR_ICON_HINT"
     const val THEME_MODE = "THEME_MODE"
@@ -162,7 +169,6 @@ object TranslationKeys {
     const val LANGUAGE_DEFAULT_NAME = "LANGUAGE_DEFAULT_NAME"
     const val LANGUAGE_BUILT_IN = "LANGUAGE_BUILT_IN"
     const val LANGUAGE_DEFAULT = "LANGUAGE_DEFAULT"
-    const val LANGUAGE_CUSTOM = "LANGUAGE_CUSTOM"
     const val LANGUAGE_TRANSLATIONS = "LANGUAGE_TRANSLATIONS"
     const val LANGUAGE_TRANSLATION_HINT = "LANGUAGE_TRANSLATION_HINT"
     const val LANGUAGE_EDIT_TITLE = "LANGUAGE_EDIT_TITLE"
@@ -214,6 +220,8 @@ object TranslationKeys {
         SUPPORTED_FORMATS, CLEAR, IMPORT_COUNT, SELECT_ALL,
         SECTION_APPEARANCE, SECTION_PLAYBACK, SECTION_STARTUP,
         SECTION_LANGUAGE, SECTION_STORAGE,
+        FORMAT_SUPPORT, FORMAT_SUPPORT_HINT, FORMAT_SUPPORT_SUMMARY,
+        FORMAT_IMAGE_TITLE, FORMAT_VIDEO_TITLE,
         MENU_BAR_ICON, MENU_BAR_ICON_HINT, THEME_MODE, THEME_MODE_HINT,
         VIDEO_SOUND, VIDEO_SOUND_HINT, VOLUME, PLAYBACK_SPEED,
         VIDEO_SPEED_DESCRIPTION, DESKTOP_VIDEO_ONLY_HINT,
@@ -228,7 +236,7 @@ object TranslationKeys {
         TRAY_STYLE_SWITCHED, IMPORTING_FILES, IMPORTING_FILE,
         NOTHING_TO_IMPORT, IMPORTED,
         ADD_LANGUAGE, LANGUAGE_NAME, LANGUAGE_NAME_HINT, LANGUAGE_DEFAULT_NAME,
-        LANGUAGE_BUILT_IN, LANGUAGE_DEFAULT, LANGUAGE_CUSTOM, LANGUAGE_TRANSLATIONS,
+        LANGUAGE_BUILT_IN, LANGUAGE_DEFAULT, LANGUAGE_TRANSLATIONS,
         LANGUAGE_TRANSLATION_HINT, LANGUAGE_EDIT_TITLE,
         APPLY, DONE, RESET, IMPORT_JSON, EXPORT_JSON, BACK,
         EDIT_LANGUAGE, DELETE_LANGUAGE,
@@ -327,10 +335,16 @@ private val ZH: Map<String, String> = mapOf(
     TranslationKeys.SELECT_ALL to "全选",
 
     TranslationKeys.SECTION_APPEARANCE to "外观",
-    TranslationKeys.SECTION_PLAYBACK to "播放",
+    TranslationKeys.SECTION_PLAYBACK to "壁纸",
     TranslationKeys.SECTION_STARTUP to "启动与屏保",
     TranslationKeys.SECTION_LANGUAGE to "语言",
     TranslationKeys.SECTION_STORAGE to "存储",
+
+    TranslationKeys.FORMAT_SUPPORT to "格式支持",
+    TranslationKeys.FORMAT_SUPPORT_HINT to "图片和视频分别支持哪些格式",
+    TranslationKeys.FORMAT_SUPPORT_SUMMARY to "图片 {IMAGES} · 视频 {VIDEOS}",
+    TranslationKeys.FORMAT_IMAGE_TITLE to "图片格式",
+    TranslationKeys.FORMAT_VIDEO_TITLE to "视频格式",
 
     TranslationKeys.MENU_BAR_ICON to "菜单栏图标",
     TranslationKeys.MENU_BAR_ICON_HINT to "彩色为萤火虫原色；单色随菜单栏自动切换黑 / 白。",
@@ -385,7 +399,6 @@ private val ZH: Map<String, String> = mapOf(
     TranslationKeys.LANGUAGE_DEFAULT_NAME to "自定义语言",
     TranslationKeys.LANGUAGE_BUILT_IN to "内置",
     TranslationKeys.LANGUAGE_DEFAULT to "默认",
-    TranslationKeys.LANGUAGE_CUSTOM to "自定义",
     TranslationKeys.LANGUAGE_TRANSLATIONS to "翻译内容",
     TranslationKeys.LANGUAGE_TRANSLATION_HINT to "key 固定为大写加下划线；占位符用 NAME 这样的名字，并用花括号包起来",
     TranslationKeys.LANGUAGE_EDIT_TITLE to "编辑语言",
@@ -499,10 +512,16 @@ private val EN: Map<String, String> = mapOf(
     TranslationKeys.SELECT_ALL to "Select all",
 
     TranslationKeys.SECTION_APPEARANCE to "Appearance",
-    TranslationKeys.SECTION_PLAYBACK to "Playback",
+    TranslationKeys.SECTION_PLAYBACK to "Wallpaper",
     TranslationKeys.SECTION_STARTUP to "Startup & Screensaver",
     TranslationKeys.SECTION_LANGUAGE to "Language",
     TranslationKeys.SECTION_STORAGE to "Storage",
+
+    TranslationKeys.FORMAT_SUPPORT to "Supported formats",
+    TranslationKeys.FORMAT_SUPPORT_HINT to "Which image and video formats each one takes",
+    TranslationKeys.FORMAT_SUPPORT_SUMMARY to "Images {IMAGES} · Videos {VIDEOS}",
+    TranslationKeys.FORMAT_IMAGE_TITLE to "Image formats",
+    TranslationKeys.FORMAT_VIDEO_TITLE to "Video formats",
 
     TranslationKeys.MENU_BAR_ICON to "Menu bar icon",
     TranslationKeys.MENU_BAR_ICON_HINT to "Color keeps the firefly's palette; mono follows the menu bar's black / white.",
@@ -561,7 +580,6 @@ private val EN: Map<String, String> = mapOf(
     TranslationKeys.LANGUAGE_DEFAULT_NAME to "Custom language",
     TranslationKeys.LANGUAGE_BUILT_IN to "Built-in",
     TranslationKeys.LANGUAGE_DEFAULT to "Default",
-    TranslationKeys.LANGUAGE_CUSTOM to "Custom",
     TranslationKeys.LANGUAGE_TRANSLATIONS to "Translations",
     TranslationKeys.LANGUAGE_TRANSLATION_HINT to
             "Keys stay uppercase with underscores; wrap placeholder names like NAME in braces",
@@ -634,7 +652,7 @@ class Strings(
 
     private fun format(key: String, vararg args: Pair<String, Any?>): String {
         var text = raw(key)
-        args.forEach { (name, value) ->
+        args.forEach { [name, value] ->
             text = text.replace("{$name}", value.toString())
             // 兼容旧自定义语言里的小写占位符
             LegacyPlaceholders[name]?.let { legacy ->
@@ -827,6 +845,20 @@ class Strings(
     val sectionLanguage = raw(TranslationKeys.SECTION_LANGUAGE)
     val sectionStorage = raw(TranslationKeys.SECTION_STORAGE)
 
+    // ---- 格式支持子页面 ----
+    val formatSupport = raw(TranslationKeys.FORMAT_SUPPORT)
+    val formatSupportHint = raw(TranslationKeys.FORMAT_SUPPORT_HINT)
+
+    /** 设置页入口右侧的数量摘要：图片 7 · 视频 13（数量取自 MediaFormats）。 */
+    fun formatSupportSummary(images: Int, videos: Int): String = format(
+        TranslationKeys.FORMAT_SUPPORT_SUMMARY,
+        "IMAGES" to images,
+        "VIDEOS" to videos,
+    )
+
+    val formatImageTitle = raw(TranslationKeys.FORMAT_IMAGE_TITLE)
+    val formatVideoTitle = raw(TranslationKeys.FORMAT_VIDEO_TITLE)
+
     val menuBarIcon = raw(TranslationKeys.MENU_BAR_ICON)
     val menuBarIconHint = raw(TranslationKeys.MENU_BAR_ICON_HINT)
     val themeMode = raw(TranslationKeys.THEME_MODE)
@@ -857,7 +889,6 @@ class Strings(
     val languageDefaultName = raw(TranslationKeys.LANGUAGE_DEFAULT_NAME)
     val languageBuiltIn = raw(TranslationKeys.LANGUAGE_BUILT_IN)
     val languageDefault = raw(TranslationKeys.LANGUAGE_DEFAULT)
-    val languageCustom = raw(TranslationKeys.LANGUAGE_CUSTOM)
     val languageTranslations = raw(TranslationKeys.LANGUAGE_TRANSLATIONS)
     val languageTranslationHint = raw(TranslationKeys.LANGUAGE_TRANSLATION_HINT)
     val languageEditTitle = raw(TranslationKeys.LANGUAGE_EDIT_TITLE)

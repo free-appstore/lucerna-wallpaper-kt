@@ -34,7 +34,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -72,7 +71,6 @@ import com.lucerna.ui.state.LucernaState
 import com.lucerna.ui.theme.LucernaColors
 import com.lucerna.ui.theme.LucernaMetrics
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
 
@@ -153,7 +151,6 @@ internal fun applyFileSelection(
 fun ImportPage(
     state: LucernaState,
 ) {
-    val scope = rememberCoroutineScope()
     var dir by remember { mutableStateOf(File(state.settings.importDir ?: System.getProperty("user.home"))) }
     var filter by remember { mutableStateOf(ImportFilter.ALL) }
     var entries by remember { mutableStateOf<List<BrowserEntry>>(emptyList()) }
@@ -411,7 +408,7 @@ fun ImportPage(
                 modifier = Modifier.weight(1f),
                 onClick = {
                     val files = selection.map { File(it) }
-                    scope.launch { state.importFiles(files) }
+                    state.importFilesInBackground(files)
                 },
             )
         }

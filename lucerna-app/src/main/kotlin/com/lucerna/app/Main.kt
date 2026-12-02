@@ -192,7 +192,7 @@ fun main(args: Array<String>) {
                     } else {
                         null
                     }
-                val (mediaWidth, mediaHeight) = size ?: FallbackMediaSize
+                val [mediaWidth, mediaHeight] = size ?: FallbackMediaSize
                 previewProgress.snapTo(0f)
                 previewSession = PreviewSession(
                     items = request.items,

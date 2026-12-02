@@ -123,10 +123,12 @@
 -keep class org.openani.mediamp.mpv.MpvMediampPlayerFactory { *; }
 -keep class org.openani.mediamp.mpv.compose.MpvMediampPlayerSurfaceProvider { *; }
 
-# Skiko 的反射目标在 default-compose-desktop-rules.pro 里已经整包 keep
-# （MediaMP 的 SkiaMetalInterop 会反射 SkiaLayer 的 getRedrawer$skiko /
-# getBackedLayer$skiko 与红绘器里的 adapter/contextHandler/context 字段），
-# 这里再写一遍是为了让「为什么不能去掉 skiko 的 keep」有据可查。
+# Skiko 的反射目标在 default-compose-desktop-rules.pro 里已经整包 keep，这里再写一遍
+# 是为了让「为什么不能去掉 skiko 的 keep」有据可查：
+#   MediaMP 的 Metal 零拷贝路径要反射 SkiaLayer 的内部 getter
+#   （旧 skiko 的 getRedrawer$skiko，skiko 0.156 起是 getFrameDriver$<module>，
+#   lucerna-media 里的兼容垫片两种都支持）以及渲染器里的 adapter / context 字段；
+#   方法名、字段名被混淆的话视频预览会黑屏（拿不到渲染器就退回 CPU 回读）。
 -keep class org.jetbrains.skia.** { *; }
 -keep class org.jetbrains.skiko.** { *; }
 

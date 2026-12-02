@@ -109,7 +109,7 @@ data class ColorFill(
     private fun hasCustomStops(): Boolean =
         stops.size == colors.size &&
             stops.all { it in 0f..1f } &&
-            stops.zipWithNext().all { (previous, next) -> previous <= next }
+            stops.zipWithNext().all { [previous, next] -> previous <= next }
 
     /** 顶部卡片上的一行摘要，例如「色阶 · 3 色 · 6 阶」。 */
     fun summary(): String = when (kind) {
@@ -251,7 +251,9 @@ data class ColorFill(
     private fun colorsAreValid(): Boolean {
         if (colors.isEmpty() || colors.size > MAX_COLORS) return false
         if (kind != ColorKind.SOLID && colors.size < 2) return false
-        return colors.all { it.r in 0f..1f && it.g in 0f..1f && it.b in 0f..1f }
+        return colors.all { (val r, val g, val b) ->
+            r in 0f..1f && g in 0f..1f && b in 0f..1f
+        }
     }
 
     private fun stopsAreValid(): Boolean = stops.isEmpty() || hasCustomStops()

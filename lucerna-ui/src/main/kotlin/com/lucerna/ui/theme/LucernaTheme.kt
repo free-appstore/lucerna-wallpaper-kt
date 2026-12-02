@@ -1,5 +1,8 @@
 package com.lucerna.ui.theme
 
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.AnimationSpec
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.LocalContextMenuRepresentation
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Typography
@@ -129,6 +132,26 @@ private val LightPalette = LucernaPalette(
 )
 
 internal val LocalLucernaPalette = staticCompositionLocalOf { DarkPalette }
+
+/**
+ * 颜色动画，但深色 / 浅色切换时不做补间。
+ *
+ * 切主题会整块换掉调色板，如果颜色还继续过渡，屏幕上会看到一段从深到浅的染色过程。
+ * 这里以当前配色为 key：主题一变就重建动画状态，让颜色直接从新主题的目标值起步；
+ * 悬停、选中这类交互仍然按 [animationSpec] 渐变。
+ */
+@Composable
+fun animateThemeColorAsState(
+    targetValue: Color,
+    animationSpec: AnimationSpec<Color> = tween(durationMillis = 120),
+    label: String = "themeColor",
+): State<Color> = key(LocalLucernaPalette.current) {
+    animateColorAsState(
+        targetValue = targetValue,
+        animationSpec = animationSpec,
+        label = label,
+    )
+}
 
 /** 面板的视觉语言：底色与文字跟随深浅色主题，强调色始终是琥珀色。 */
 object LucernaColors {

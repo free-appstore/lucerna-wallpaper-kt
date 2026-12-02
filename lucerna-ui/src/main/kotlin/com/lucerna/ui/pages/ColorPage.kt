@@ -13,9 +13,11 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.input.*
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.rememberSliderState
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -48,6 +50,7 @@ import com.lucerna.ui.state.LucernaState
 import com.lucerna.ui.theme.LucernaColors
 import com.lucerna.ui.theme.LucernaMetrics
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
 import kotlin.math.*
 import kotlin.time.Duration.Companion.milliseconds
@@ -437,10 +440,23 @@ private fun HexColorInput(
     color: Rgb,
     onColor: (Rgb) -> Unit,
 ) {
-    var text by remember { mutableStateOf(color.toHex().removePrefix("#")) }
+    val currentHex = color.toHex().removePrefix("#")
+    val textState = rememberTextFieldState(currentHex)
     var focused by remember { mutableStateOf(false) }
-    LaunchedEffect(color) {
-        if (!focused) text = color.toHex().removePrefix("#")
+    val latestColor by rememberUpdatedState(color)
+    val latestOnColor by rememberUpdatedState(onColor)
+    LaunchedEffect(currentHex) {
+        if (!focused) textState.setTextAndPlaceCursorAtEnd(currentHex)
+    }
+    // 输满 6 位立即上色。跟当前色值相同的输入不回写：hex 精度低于内部色值，
+    // 回写会把打开颜色页时的高精度颜色按取整后的色值覆盖掉
+    LaunchedEffect(textState) {
+        snapshotFlow { textState.text.toString() }
+            .collect { hex ->
+                if (hex.length == 6 && hex != latestColor.toHex().removePrefix("#")) {
+                    Rgb.parseHex(hex)?.let(latestOnColor)
+                }
+            }
     }
     Row(
         modifier = Modifier
@@ -463,13 +479,15 @@ private fun HexColorInput(
         )
         Spacer(Modifier.width(3.dp))
         BasicTextField(
-            value = text,
-            onValueChange = { raw ->
-                val clean = raw.filter { it.isDigit() || it in 'a'..'f' || it in 'A'..'F' }.take(6).uppercase()
-                text = clean
-                if (clean.length == 6) Rgb.parseHex(clean)?.let(onColor)
+            state = textState,
+            inputTransformation = InputTransformation.byValue { _, proposed ->
+                proposed
+                    .filter { it.isDigit() || it in 'a'..'f' || it in 'A'..'F' }
+                    .take(6)
+                    .toString()
+                    .uppercase()
             },
-            singleLine = true,
+            lineLimits = TextFieldLineLimits.SingleLine,
             textStyle = TextStyle(fontSize = 12.5.sp, color = LucernaColors.TextPrimary),
             cursorBrush = SolidColor(LucernaColors.Accent),
             modifier = Modifier
@@ -477,13 +495,13 @@ private fun HexColorInput(
                 .onFocusChanged { focus ->
                     focused = focus.isFocused
                     if (!focus.isFocused) {
-                        val current = color.toHex().removePrefix("#")
+                        val text = textState.text.toString()
                         // 输入框里的值本来就是当前颜色时不要再写回：打开颜色页的第一次
                         // 失焦会把非 8 位精度的颜色按取整后的色值覆盖掉
                         if (text.length == 6) {
-                            if (text != current) Rgb.parseHex(text)?.let(onColor)
+                            if (text != currentHex) Rgb.parseHex(text)?.let(onColor)
                         } else {
-                            text = current
+                            textState.setTextAndPlaceCursorAtEnd(currentHex)
                         }
                     }
                 },
@@ -602,7 +620,7 @@ private fun DirectionCard(
             ) {
                 DirectionRows.forEach { rowCells ->
                     Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-                        rowCells.forEach { (label, angle) ->
+                        rowCells.forEach { [label, angle] ->
                             DirectionCell(
                                 label = label,
                                 angle = angle,
@@ -787,11 +805,24 @@ private fun NumericField(
     fieldHeight: Dp = 24.dp,
     onValue: (Int) -> Unit,
 ) {
-    var text by remember { mutableStateOf(value.toString()) }
+    val maxDigits = max.toString().length
+    val textState = rememberTextFieldState(value.toString())
     var focused by remember { mutableStateOf(false) }
+    val latestOnValue by rememberUpdatedState(onValue)
     // 值变化（上下按钮、增删颜色、载入其它色彩）就同步显示；
     // 点击按钮不会让输入框失焦，所以这里不能用 focused 做条件
-    LaunchedEffect(value) { text = value.toString() }
+    LaunchedEffect(value) {
+        val expected = value.toString()
+        if (textState.text.toString() != expected) textState.setTextAndPlaceCursorAtEnd(expected)
+    }
+    // 输入合法数字就上抛；drop(1) 跳过订阅时的初始值（= 当前值，不需要回写）
+    LaunchedEffect(textState) {
+        snapshotFlow { textState.text.toString() }
+            .drop(1)
+            .collect { text ->
+                text.toIntOrNull()?.let { parsed -> if (parsed in min..max) latestOnValue(parsed) }
+            }
+    }
 
     Box(
         modifier = modifier
@@ -807,15 +838,11 @@ private fun NumericField(
         contentAlignment = Alignment.Center,
     ) {
         BasicTextField(
-            value = text,
-            onValueChange = { raw ->
-                val digits = raw.filter { it.isDigit() }.take(max.toString().length)
-                text = digits
-                digits.toIntOrNull()?.let { parsed ->
-                    if (parsed in min..max) onValue(parsed)
-                }
+            state = textState,
+            inputTransformation = InputTransformation.byValue { _, proposed ->
+                proposed.filter { it.isDigit() }.take(maxDigits)
             },
-            singleLine = true,
+            lineLimits = TextFieldLineLimits.SingleLine,
             textStyle = TextStyle(fontSize = fontSize, color = LucernaColors.TextPrimary, textAlign = TextAlign.Center),
             cursorBrush = SolidColor(LucernaColors.Accent),
             modifier = Modifier
@@ -823,8 +850,8 @@ private fun NumericField(
                 .onFocusChanged { focus ->
                     focused = focus.isFocused
                     if (!focus.isFocused) {
-                        val clamped = (text.toIntOrNull() ?: value).coerceIn(min, max)
-                        text = clamped.toString()
+                        val clamped = (textState.text.toString().toIntOrNull() ?: value).coerceIn(min, max)
+                        textState.setTextAndPlaceCursorAtEnd(clamped.toString())
                         onValue(clamped)
                     }
                 }
@@ -836,9 +863,9 @@ private fun NumericField(
                         else -> 0
                     }
                     if (delta == 0) return@onPreviewKeyEvent false
-                    val next = (text.toIntOrNull() ?: value) + delta
+                    val next = (textState.text.toString().toIntOrNull() ?: value) + delta
                     if (next in min..max) {
-                        text = next.toString()
+                        textState.setTextAndPlaceCursorAtEnd(next.toString())
                         onValue(next)
                     }
                     true
@@ -1030,7 +1057,7 @@ private fun GradientHandles(
                 }
             },
     ) {
-        val (start, end) = gradientAxis(fill.angle, size, handleInset.toPx())
+        val [start, end] = gradientAxis(fill.angle, size, handleInset.toPx())
         val axis = end - start
         val length = axis.getDistance()
         if (length > 1f) {
@@ -1084,7 +1111,7 @@ private fun GradientHandles(
  * 两个交点，方向不变，但所有色点（包括两端）都能显示在预览里。
  */
 internal fun gradientAxis(angle: Float, size: Size, inset: Float): Pair<Offset, Offset> {
-    val (start, end) = gradientEndpoints(angle, size.width / size.height.coerceAtLeast(1f))
+    val [start, end] = gradientEndpoints(angle, size.width / size.height.coerceAtLeast(1f))
     val startPx = Offset(start.x * size.width, start.y * size.height)
     val endPx = Offset(end.x * size.width, end.y * size.height)
     val axis = endPx - startPx
@@ -1125,7 +1152,7 @@ private fun pointerAngle(position: Offset, size: Size, flip: Float): Float =
 
 /** 指针在渐变轴上的位置（0..1）。 */
 private fun axisFraction(position: Offset, size: Size, angle: Float, inset: Float): Float {
-    val (start, end) = gradientAxis(angle, size, inset)
+    val [start, end] = gradientAxis(angle, size, inset)
     val axis = end - start
     val lengthSquared = axis.x * axis.x + axis.y * axis.y
     if (lengthSquared <= 0.001f) return 0f
@@ -1147,13 +1174,13 @@ internal fun lineFractionAt(
     tolerance: Float,
     inset: Float,
 ): Float? {
-    val (start, end) = gradientAxis(fill.angle, size, inset)
+    val [start, end] = gradientAxis(fill.angle, size, inset)
     val axis = end - start
     val lengthSquared = axis.x * axis.x + axis.y * axis.y
     if (lengthSquared <= 0.001f) return null
     val relative = position - start
     val projected = (relative.x * axis.x + relative.y * axis.y) / lengthSquared
-    if (projected < 0f || projected > 1f) return null
+    if (projected !in 0f..1f) return null
     val closest = start + axis * projected
     if ((position - closest).getDistance() > tolerance) return null
     return projected
@@ -1176,7 +1203,7 @@ private fun handleIndexAt(
     hitRadius: Float,
     inset: Float,
 ): Int? {
-    val (start, end) = gradientAxis(fill.angle, size, inset)
+    val [start, end] = gradientAxis(fill.angle, size, inset)
     var bestIndex: Int? = null
     var bestDistance = hitRadius
     fill.stopPositions().forEachIndexed { index, t ->
@@ -1278,6 +1305,11 @@ private fun ColorComponentSlider(
         activeTickColor = Color.Transparent,
         inactiveTickColor = Color.Transparent,
     )
+    val fraction = value.coerceIn(0f, 1f)
+    // M3 1.13 起 value 版本的 Slider 已废弃（也不再接受自定义 thumb/track），
+    // 统一走 SliderState：外部色值变化时同步回 state。
+    val sliderState = rememberSliderState(value = fraction, trackRange = 0f..1f)
+    sliderState.value = fraction
 
     Row(
         modifier = modifier,
@@ -1291,9 +1323,8 @@ private fun ColorComponentSlider(
             modifier = Modifier.width(14.dp),
         )
         Slider(
-            value = value.coerceIn(0f, 1f),
+            state = sliderState,
             onValueChange = onChange,
-            valueRange = 0f..1f,
             colors = sliderColors,
             interactionSource = interactionSource,
             thumb = {
@@ -1305,7 +1336,7 @@ private fun ColorComponentSlider(
             },
             track = {
                 GradientTrack(
-                    fraction = value.coerceIn(0f, 1f),
+                    fraction = fraction,
                     gradient = gradient,
                 )
             },
@@ -1315,7 +1346,7 @@ private fun ColorComponentSlider(
                 .semantics { contentDescription = sliderDescription },
         )
         Text(
-            text = "${(value.coerceIn(0f, 1f) * 255).roundToInt()}",
+            text = "${(fraction * 255).roundToInt()}",
             fontSize = 9.5.sp,
             color = LucernaColors.TextTertiary,
             textAlign = TextAlign.End,

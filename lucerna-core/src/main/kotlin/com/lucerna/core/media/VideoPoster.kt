@@ -5,6 +5,7 @@ import com.lucerna.core.paths.AppPaths
 import com.lucerna.core.platform.DesktopOs
 import java.io.File
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.TimeUnit
 
 /**
  * 视频壁纸的静态封面：从视频里抽一帧写成 PNG，缓存到 `renders/posters/<id>.png`。
@@ -55,11 +56,25 @@ object VideoPoster {
         "ffmpeg", "-y", "-ss", "1", "-i", source.absolutePath, "-frames:v", "1", target.absolutePath,
     )
 
+    /**
+     * 跑 qlmanage / ffmpeg，超时就杀掉。
+     *
+     * 这两条命令在坏文件或某些 HEVC 上会一直不返回：没有超时的话，「导入后预生成封面」
+     * 的单线程队列会被永久卡住，后面的视频都拿不到封面，图库里只剩黑色占位图。
+     */
     private fun runCommand(vararg command: String): Boolean = runCatching {
-        ProcessBuilder(*command)
+        val process = ProcessBuilder(*command)
             .redirectErrorStream(true)
             .redirectOutput(ProcessBuilder.Redirect.DISCARD)
             .start()
-            .waitFor() == 0
+        if (!process.waitFor(COMMAND_TIMEOUT_SECONDS, TimeUnit.SECONDS)) {
+            process.destroyForcibly()
+            false
+        } else {
+            process.exitValue() == 0
+        }
     }.getOrElse { false }
+
+    /** 4K 视频用 Quick Look 抽封面通常 1–3 秒，20 秒还没返回基本就是卡死了。 */
+    private const val COMMAND_TIMEOUT_SECONDS = 20L
 }

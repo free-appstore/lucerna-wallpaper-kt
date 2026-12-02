@@ -146,7 +146,7 @@ object WallpaperSpaceSmoke {
 
             var videoOk = true
             if (video != null) {
-                val (item, poster) = video
+                val [item, poster] = video
                 if (poster == null) {
                     println("[Lucerna] smoke spaces: video poster unavailable, skip video round")
                 } else {

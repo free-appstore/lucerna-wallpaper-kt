@@ -1,6 +1,5 @@
 package com.lucerna.ui.theme
 
-import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ContextMenuItem
 import androidx.compose.foundation.ContextMenuRepresentation
@@ -117,12 +116,12 @@ object LucernaContextMenuRepresentation : ContextMenuRepresentation {
         val pressed by interaction.collectIsPressedAsState()
         val selected = item.enabled && (hovered || pressed)
 
-        val background by animateColorAsState(
+        val background by animateThemeColorAsState(
             targetValue = if (selected) LucernaColors.AccentSoft else Color.Transparent,
             animationSpec = tween(durationMillis = 120),
             label = "contextMenuItemBackground",
         )
-        val labelColor by animateColorAsState(
+        val labelColor by animateThemeColorAsState(
             targetValue = when {
                 !item.enabled -> LucernaColors.TextTertiary
                 selected -> LucernaColors.Accent

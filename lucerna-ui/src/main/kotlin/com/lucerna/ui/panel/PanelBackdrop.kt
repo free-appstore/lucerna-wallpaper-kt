@@ -1,6 +1,5 @@
 package com.lucerna.ui.panel
 
-import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -18,6 +17,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import com.lucerna.ui.state.PanelTab
 import com.lucerna.ui.theme.LucernaColors
+import com.lucerna.ui.theme.animateThemeColorAsState
 import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.max
@@ -289,7 +289,7 @@ fun PanelBackdrop(
 private fun backdropColor(
     target: Color,
     label: String,
-): State<Color> = animateColorAsState(
+): State<Color> = animateThemeColorAsState(
     targetValue = target,
     animationSpec = tween(durationMillis = ColorMillis, easing = FastOutSlowInEasing),
     label = label,

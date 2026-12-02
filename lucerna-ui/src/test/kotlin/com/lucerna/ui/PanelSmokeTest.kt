@@ -27,11 +27,14 @@ import androidx.compose.ui.test.rightClick
 import androidx.compose.ui.test.swipeUp
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.pressKey
-import androidx.compose.ui.test.runComposeUiTest
+import androidx.compose.ui.test.v2.runComposeUiTest
 import androidx.compose.ui.unit.dp
 import com.lucerna.core.AppInfo
 import com.lucerna.core.actions.WallpaperActions
 import com.lucerna.core.media.Importer
+import com.lucerna.core.media.MediaFormats
+import com.lucerna.core.media.VideoThumbnail
+import com.lucerna.core.media.VideoThumbnailer
 import com.lucerna.core.model.Appearance
 import com.lucerna.core.model.ColorFill
 import com.lucerna.core.model.ColorKind
@@ -49,9 +52,12 @@ import com.lucerna.ui.state.LucernaState
 import com.lucerna.ui.state.PreviewRequest
 import com.lucerna.ui.state.MineFilter
 import com.lucerna.ui.state.PanelTab
+import com.lucerna.ui.state.SettingsSubpage
 import com.lucerna.ui.theme.LucernaTheme
 import java.io.File
 import java.nio.file.Files
+import java.awt.image.BufferedImage
+import javax.imageio.ImageIO
 import kotlin.math.abs
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
@@ -402,13 +408,18 @@ class PanelSmokeTest {
         assertEquals(button.bottom.value, randomButton.bottom.value, 0.5f)
 
         // 阶数输入框：2–20，且不少于 3 个颜色
+        // 文本输入走 TextFieldState + snapshotFlow，写回草稿要等一帧
         onNodeWithText("5").performTextReplacement("12")
+        waitForIdle()
         assertEquals(12, state.colorDraft.steps)
         onNodeWithText("12").performTextReplacement("30")
+        waitForIdle()
         assertEquals(12, state.colorDraft.steps)
         onNodeWithText("30").performTextReplacement("2")
+        waitForIdle()
         assertEquals(12, state.colorDraft.steps)
         onNodeWithText("2").performTextReplacement("3")
+        waitForIdle()
         assertEquals(3, state.colorDraft.steps)
 
         // 随机按钮：只换编辑区里的配色，不直接改壁纸；类型必须保持色阶
@@ -878,6 +889,75 @@ class PanelSmokeTest {
     }
 
     @Test
+    fun `壁纸分组可以进入格式支持页面并返回`() = runComposeUiTest {
+        val root = Files.createTempDirectory("lucerna-ui-formats").toFile()
+        val paths = AppPaths.at(root).also { it.ensure() }
+        val db = LucernaDb.inMemory()
+        val library = db.libraryStore
+        val state = LucernaState(
+            paths = paths,
+            settingsStore = db.settingsStore,
+            libraryStore = library,
+            actions = RecordingActions(),
+            importer = Importer(paths, library),
+        )
+        state.selectTab(PanelTab.SETTINGS)
+
+        setContent {
+            LucernaTheme {
+                LucernaPanel(
+                    state = state,
+                    modifier = Modifier.size(392.dp, 752.dp),
+                )
+            }
+        }
+
+        // 原来的「播放」分组改名为「壁纸」，格式支持入口在这个分组的卡片最下面
+        onNode(hasScrollAction()).performScrollToNode(hasText("壁纸"))
+        onNodeWithText("壁纸").assertExists()
+        onNodeWithText("播放").assertDoesNotExist()
+        // 入口右侧是图片 / 视频的格式数量摘要，数字和 MediaFormats 一致
+        val summary = state.strings.formatSupportSummary(
+            images = MediaFormats.IMAGE_EXTENSIONS.size,
+            videos = MediaFormats.VIDEO_EXTENSIONS.size,
+        )
+        onNodeWithText(summary).assertExists()
+
+        // 整行可点区域（也就是悬停底色）的左右边距必须和「语言」入口一致：
+        // 两个入口都在 4dp 内边距的卡片里，行自身的 10dp 内边距只影响文字
+        val languageRow = onNodeWithContentDescription("语言").getUnclippedBoundsInRoot()
+        onNode(hasScrollAction()).performScrollToNode(hasText("格式支持"))
+        val formatRow = onNodeWithContentDescription("格式支持").getUnclippedBoundsInRoot()
+        assertEquals(languageRow.left.value, formatRow.left.value, 0.5f)
+        assertEquals(languageRow.right.value, formatRow.right.value, 0.5f)
+
+        onNodeWithContentDescription("格式支持").performClick()
+        assertEquals(SettingsSubpage.FORMATS, state.subpage)
+
+        // 图片和视频两组格式都按 MediaFormats 逐条列出来，扩展名统一大写
+        onNodeWithText("图片格式").assertExists()
+        onNodeWithText("视频格式").assertExists()
+        MediaFormats.IMAGE_EXTENSIONS.forEach { extension ->
+            onNodeWithText(extension.uppercase()).assertExists()
+        }
+        MediaFormats.VIDEO_EXTENSIONS.forEach { extension ->
+            onNodeWithText(extension.uppercase()).assertExists()
+        }
+
+        // 返回按钮回到设置根页面
+        onNodeWithContentDescription("返回").performClick()
+        assertEquals(SettingsSubpage.ROOT, state.subpage)
+        onNode(hasScrollAction()).performScrollToNode(hasText("格式支持"))
+        onNodeWithContentDescription("格式支持").assertExists()
+
+        // 再进一次，然后切到别的分页：子页面要自动收起，不留在下次进入的设置页里
+        onNodeWithContentDescription("格式支持").performClick()
+        assertEquals(SettingsSubpage.FORMATS, state.subpage)
+        state.selectTab(PanelTab.MINE)
+        assertEquals(SettingsSubpage.ROOT, state.subpage)
+    }
+
+    @Test
     fun `面板顶部显示版本号并且设置页底部可以清理内存`() = runComposeUiTest {
         val root = Files.createTempDirectory("lucerna-ui-clear-memory").toFile()
         val paths = AppPaths.at(root).also { it.ensure() }
@@ -952,6 +1032,10 @@ class PanelSmokeTest {
         onNodeWithContentDescription("语言").performClick()
         onNodeWithText("中文").assertExists()
         onNodeWithText("English").assertExists()
+        // 语言行统一成 44dp 高（原来内置语言因为只有一行，比自定义语言矮一截）
+        onNodeWithText("中文").getUnclippedBoundsInRoot().let { row ->
+            assertEquals(44f, row.bottom.value - row.top.value, 0.5f)
+        }
         // 内置语言不能删除
         onAllNodesWithContentDescription("删除语言").assertCountEquals(0)
 
@@ -1029,6 +1113,11 @@ class PanelSmokeTest {
         assertEquals(language.id, db.settingsStore.load().activeLanguageId)
         assertEquals(1, db.settingsStore.load().customLanguages.size)
         onNodeWithText("测试语言").assertExists()
+        // 行里不再有「自定义」小字；自定义语言和内置语言一样只显示一行名称
+        onNodeWithText("自定义").assertDoesNotExist()
+        onNodeWithText("测试语言").getUnclippedBoundsInRoot().let { row ->
+            assertEquals(44f, row.bottom.value - row.top.value, 0.5f)
+        }
 
         // 悬停自定义语言行后行尾出现 close，点击直接删除，并给出可撤销提示
         onNodeWithText("测试语言").performMouseInput { moveTo(center) }
@@ -1351,6 +1440,71 @@ class PanelSmokeTest {
         // 名称长短不同，右侧的尺寸 / 大小仍共用同一条右边缘
         assertEquals(shortMeta.right.value, longMeta.right.value, 0.5f)
     }
+
+    @Test
+    fun `导入视频后即使导入页被销毁也仍会生成缩略图`() = runComposeUiTest {
+        val root = Files.createTempDirectory("lucerna-ui-import-video").toFile()
+        val paths = AppPaths.at(root).also { it.ensure() }
+        val actions = RecordingActions()
+        val db = LucernaDb.inMemory()
+        val library = db.libraryStore
+        val state = LucernaState(
+            paths = paths,
+            settingsStore = db.settingsStore,
+            libraryStore = library,
+            actions = actions,
+            importer = Importer(paths, library),
+            videoThumbnailer = FakeVideoThumbnailer(paths),
+        )
+        val browseDir = Files.createTempDirectory("lucerna-ui-import-video-files").toFile()
+        File(browseDir, "clip.mp4").writeBytes(ByteArray(4))
+        state.rememberImportDir(browseDir)
+        state.selectTab(PanelTab.IMPORT)
+
+        setContent {
+            LucernaTheme {
+                LucernaPanel(
+                    state = state,
+                    modifier = Modifier.size(392.dp, 752.dp),
+                )
+            }
+        }
+
+        waitUntil(timeoutMillis = 5_000) {
+            onAllNodesWithText("clip.mp4").fetchSemanticsNodes().isNotEmpty()
+        }
+        onNodeWithText("clip.mp4").performClick()
+        waitForIdle()
+        // 导入完成就切到「我的」，ImportPage 随即被销毁：导入协程如果挂在页面作用域上，
+        // 后面的抽帧会被一起取消，视频卡片只能一直显示黑色占位图。
+        onNodeWithText("导入 1 项").performClick()
+
+        waitUntil(timeoutMillis = 10_000) {
+            state.library.items.firstOrNull()?.thumbnail != null
+        }
+        assertEquals(PanelTab.MINE, state.tab)
+        val item = state.library.items.single()
+        assertEquals(WallpaperType.VIDEO, item.type)
+        assertEquals(0L, item.thumbnailFrameMs)
+        assertTrue(File(item.thumbnail!!).isFile)
+        assertEquals(640 to 360, item.width to item.height)
+        // 缩略图与尺寸都写进数据库，下次启动不用重新抽帧
+        val saved = db.libraryStore.load().items.single()
+        assertEquals(item.thumbnail, saved.thumbnail)
+        assertEquals(640 to 360, saved.width to saved.height)
+    }
+}
+
+private class FakeVideoThumbnailer(
+    private val paths: AppPaths,
+) : VideoThumbnailer {
+    override suspend fun generate(item: WallpaperItem): VideoThumbnail {
+        val file = paths.thumbnailDir.resolve("${item.id}.png").toFile()
+        ImageIO.write(BufferedImage(8, 8, BufferedImage.TYPE_INT_RGB), "png", file)
+        return VideoThumbnail(file = file, frameMillis = 0L)
+    }
+
+    override suspend fun probeSize(item: WallpaperItem): Pair<Int, Int> = 640 to 360
 }
 
 private class RecordingActions : WallpaperActions {

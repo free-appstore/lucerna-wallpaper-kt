@@ -5,7 +5,7 @@ plugins {
 }
 
 dependencies {
-    api(project(":lucerna-core"))
+    api(projects.lucernaCore)
     implementation(libs.bundles.lucerna.core)
     implementation(libs.room3.runtime)
     implementation(libs.sqlite.bundled)

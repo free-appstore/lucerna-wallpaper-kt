@@ -352,7 +352,7 @@ internal class MacWallpaperLayer {
             windows.forEach { layer -> if (layer.canvas != null) paintNow(layer.window) }
             // 再补一次轻量重绘：系统第一次看到窗口内容变化时可能还没拿到新的系统壁纸，
             // 第二次重绘会让它再采样一次，菜单栏就不会停在上一张。
-            runCatching {
+            val _ = runCatching {
                 screenWatcher.schedule({
                     runOnEdt { windows.forEach { layer -> if (layer.canvas != null) paintNow(layer.window) } }
                 }, 140, TimeUnit.MILLISECONDS)

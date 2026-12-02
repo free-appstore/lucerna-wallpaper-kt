@@ -229,7 +229,7 @@ class TrayController(
             }
 
             for (mirror in listOf(false, true)) {
-                val (shape, wx) = wing(mirror)
+                val [shape, wx] = wing(mirror)
                 rotated(if (mirror) 32.0 else -32.0, wx, size * 0.40f) { fillWhite(shape) }
             }
             clearStroke(abdomen, size * 0.070f)
@@ -239,7 +239,7 @@ class TrayController(
 
             // 翅脉与腹部环节：透明细线，保留细节
             for (mirror in listOf(false, true)) {
-                val (_, wx) = wing(mirror)
+                val [_, wx] = wing(mirror)
                 val wy = size * 0.40f
                 val old = g.transform
                 g.rotate(Math.toRadians(if (mirror) 32.0 else -32.0), wx.toDouble(), wy.toDouble())

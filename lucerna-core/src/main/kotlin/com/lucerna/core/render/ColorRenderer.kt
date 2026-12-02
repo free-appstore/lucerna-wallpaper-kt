@@ -60,7 +60,7 @@ object ColorRenderer {
             paintSolid(g, fill.colorAt(0), width, height)
             return
         }
-        val (start, end) = gradientEndpoints(fill.angle, width.toFloat() / height)
+        val [start, end] = gradientEndpoints(fill.angle, width.toFloat() / height)
         val positions = fill.stopPositions()
         // Java2D 要求色标位置递增；重合的色点合并成硬边，后一个颜色生效
         val fractions = ArrayList<Float>(count)

@@ -64,7 +64,7 @@ internal object MacWallpaperStore {
         return runCatching {
             // 整份 plist 只解析一次；快路径（所有桌面已经是这张图）不必重启壁纸服务，也就没有灰屏
             var root = PropertyListParser.parse(store) as? NSDictionary ?: return false
-            val (matchedAlready, totalAlready) = status(root, target)
+            val [matchedAlready, totalAlready] = status(root, target)
             if (totalAlready == 0) return false
             if (matchedAlready == totalAlready) {
                 println("[Lucerna] wallpaper store already up to date ($matchedAlready/$totalAlready), skip agent restart")
@@ -88,7 +88,7 @@ internal object MacWallpaperStore {
                 }
                 restartWallpaperAgent()
 
-                val (matched, total) = readStatus(store, target)
+                val [matched, total] = readStatus(store, target)
                 if (matched == total) {
                     println("[Lucerna] all desktops updated ($matched/$total entries, attempt ${attempt + 1})")
                     return true

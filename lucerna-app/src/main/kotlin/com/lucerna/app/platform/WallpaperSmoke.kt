@@ -1,5 +1,6 @@
 package com.lucerna.app.platform
 
+import com.lucerna.app.platform.WallpaperSmoke.FULLSCREEN_WAIT_MS
 import com.lucerna.core.model.ColorFill
 import com.lucerna.core.model.ColorKind
 import com.lucerna.core.model.Rgb
@@ -83,7 +84,7 @@ object WallpaperSmoke {
                     // 垫底系统壁纸也要是同一张（当前 Space）
                     val underlay = waitForSystemWallpaper(image, screens)
                     // 壁纸库里每个 Space / 每块屏幕的系统壁纸也要是同一张
-                    val (storeMatched, storeTotal) = waitForStore(image)
+                    val [storeMatched, storeTotal] = waitForStore(image)
                     detail = "layerWindows=$onLevel/${layer.layerWindowCount} level=$desktopLevel " +
                         "underlay=$underlay/$screens store=$storeMatched/$storeTotal " +
                         "image=${layerImage?.let { File(it).name }}"
@@ -97,7 +98,7 @@ object WallpaperSmoke {
                 } else {
                     val screensMatched = waitForScreens(image, screens)
                     // 壁纸库同步在后台线程里做（还要重启 WallpaperAgent），等它落盘再比对
-                    val (storeMatched, storeTotal) = waitForStore(image)
+                    val [storeMatched, storeTotal] = waitForStore(image)
                     detail = "desktops=$storeMatched/$storeTotal screens=$screensMatched/$screens"
                     roundOk = applied &&
                         (screens == 0 || screensMatched == screens) &&
