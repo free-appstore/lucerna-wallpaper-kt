@@ -1,10 +1,12 @@
 # Lucerna Wallpaper · 灵萤壁纸 · v1.0.0
 
 ![License](https://img.shields.io/badge/license-MIT-blue.svg)
-![Platform](https://img.shields.io/badge/platform-macOS-lightgrey.svg)
-![Status](https://img.shields.io/badge/status-release-green.svg)
+![Platform](https://img.shields.io/badge/platform-macOS-blue.svg)
+![Status](https://img.shields.io/badge/status-release-brightgreen.svg)
+![version](https://img.shields.io/badge/version-1.0.0-brightgreen.svg)
 
----
+![kotlin Multiplatform](https://img.shields.io/badge/Kotlin%20Multiplatform-2.5.0-brightgreen.svg)
+![Compose Multiplatform](https://img.shields.io/badge/Compose%20Multiplatform-1.13.0-brightgreen.svg)
 
 ## DOCUMENT · 文档
 
