@@ -11,14 +11,14 @@ import java.awt.GraphicsEnvironment
 import java.util.concurrent.atomic.AtomicReference
 import javax.swing.SwingUtilities
 import org.jetbrains.skiko.SkiaLayer
-import org.junit.Assert.assertNotNull
-import org.junit.Assert.assertTrue
-import org.junit.Assume.assumeTrue
-import org.junit.Test
 import org.openani.mediamp.mpv.utils.SkiaLayerRedrawer
 import org.openani.mediamp.mpv.utils.SkiaMetalInterop
 import org.openani.mediamp.mpv.utils.findSkiaLayer
 import org.openani.mediamp.mpv.utils.isSkikoMetalRedrawer
+import io.kotest.core.spec.style.FunSpec
+import io.kotest.matchers.shouldBe
+import io.kotest.matchers.nulls.shouldNotBeNull
+import io.kotest.assertions.withClue
 
 /**
  * 在真实 Skiko 窗口上验证兼容垫片能抓到渲染器 / MTLDevice / DirectContext——也就是
@@ -30,13 +30,21 @@ import org.openani.mediamp.mpv.utils.isSkikoMetalRedrawer
  * ./gradlew :lucerna-media:test --tests "com.lucerna.media.SkiaRendererSmokeTest" -Dlucerna.skia.smoke=true
  * ```
  */
-class SkiaRendererSmokeTest {
+class SkiaRendererSmokeTest : FunSpec({
+    fun <T : Any> awaitValue(what: String, timeoutMillis: Long = 15_000, block: () -> T?): T? {
+        val deadline = System.currentTimeMillis() + timeoutMillis
+        while (System.currentTimeMillis() < deadline) {
+            // 把 AWT 事件队列推完：Skiko 在事件线程上才真正建渲染器、上传第一帧
+            SwingUtilities.invokeAndWait { }
+            block()?.let { return it }
+            Thread.sleep(50)
+        }
+        throw AssertionError("等了 ${timeoutMillis}ms 也没拿到$what")
+    }
 
-    @Test
-    fun `shim resolves the live skiko metal renderer`() {
-        assumeTrue("需要 -Dlucerna.skia.smoke=true 才跑", System.getProperty("lucerna.skia.smoke") == "true")
-        assumeTrue("无图形会话，跳过", !GraphicsEnvironment.isHeadless())
-
+    test("shim resolves the live skiko metal renderer").config(
+        enabled = System.getProperty("lucerna.skia.smoke") == "true" && !GraphicsEnvironment.isHeadless(),
+    ) {
         val windowRef = AtomicReference<ComposeWindow?>(null)
         val failure = AtomicReference<Throwable?>(null)
 
@@ -57,27 +65,27 @@ class SkiaRendererSmokeTest {
             }
             failure.get()?.let { throw AssertionError("创建冒烟窗口失败", it) }
 
-            val layer = awaitValue("SkiaLayer") { windowRef.get()?.findSkiaLayer() }
-            assertNotNull(layer)
+            val layer = awaitValue("SkiaLayer") { windowRef.get()?.findSkiaLayer() }.shouldNotBeNull()
 
-            val layerRedrawer = SkiaLayerRedrawer(layer!!)
-            val renderer = awaitValue("Skia 渲染器") { layerRedrawer.redrawerOrNull }
-            assertNotNull("SkiaLayer 迟迟没有渲染器（skiko 内部 API 又变了？）", renderer)
-            assertTrue(
-                "渲染器 ${renderer!!.javaClass.name} 没被识别成 Metal，会退回 CPU 回读",
-                isSkikoMetalRedrawer(renderer.javaClass),
+            val layerRedrawer = SkiaLayerRedrawer(layer)
+            val renderer = withClue("SkiaLayer 迟迟没有渲染器（skiko 内部 API 又变了？）") {
+                awaitValue("Skia 渲染器") { layerRedrawer.redrawerOrNull }.shouldNotBeNull()
+            }
+            (isSkikoMetalRedrawer(renderer.javaClass)).shouldBe(
+                true,
+                "渲染器 ${renderer.javaClass.name} 没被识别成 Metal，会退回 CPU 回读",
             )
 
             val interop = SkiaMetalInterop(layerRedrawer)
             val devicePtr = awaitValue("MTLDevice 指针") { interop.renderDevicePtr }
-            assertTrue("SkiaMetalInterop 拿不到 MTLDevice，零拷贝路径不可用", devicePtr!! > 0L)
+            (devicePtr!! > 0L).shouldBe(true, "SkiaMetalInterop 拿不到 MTLDevice，零拷贝路径不可用")
 
-            assertTrue(
+            (SkikoDirectContextAccess(renderer.javaClass).isSupported).shouldBe(
+                true,
                 "拿不到 Skia 的 DirectContext（Metal 环纹理需要它）",
-                SkikoDirectContextAccess(renderer.javaClass).isSupported,
             )
             val directContext = awaitValue("Skia DirectContext") { interop.directContext }
-            assertNotNull(directContext)
+            directContext.shouldNotBeNull()
         } finally {
             SwingUtilities.invokeAndWait {
                 windowRef.get()?.let {
@@ -87,15 +95,4 @@ class SkiaRendererSmokeTest {
             }
         }
     }
-
-    private fun <T : Any> awaitValue(what: String, timeoutMillis: Long = 15_000, block: () -> T?): T? {
-        val deadline = System.currentTimeMillis() + timeoutMillis
-        while (System.currentTimeMillis() < deadline) {
-            // 把 AWT 事件队列推完：Skiko 在事件线程上才真正建渲染器、上传第一帧
-            SwingUtilities.invokeAndWait { }
-            block()?.let { return it }
-            Thread.sleep(50)
-        }
-        throw AssertionError("等了 ${timeoutMillis}ms 也没拿到$what")
-    }
-}
+})

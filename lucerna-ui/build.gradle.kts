@@ -16,7 +16,6 @@ dependencies {
 }
 
 tasks.test {
-    useJUnit()
     systemProperty("java.awt.headless", "true")
     testLogging {
         events("passed", "failed", "skipped")

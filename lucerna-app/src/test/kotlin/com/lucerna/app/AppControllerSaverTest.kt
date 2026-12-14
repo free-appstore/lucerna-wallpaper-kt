@@ -11,23 +11,65 @@ import com.lucerna.core.platform.DesktopOs
 import com.lucerna.core.platform.WallpaperBackend
 import com.lucerna.core.store.LibraryStore
 import com.lucerna.core.store.SettingsStore
-import org.junit.Assume.assumeTrue
 import java.nio.file.Files
 import kotlin.io.path.readText
-import kotlin.test.Test
-import kotlin.test.assertEquals
-import kotlin.test.assertTrue
+import io.kotest.core.spec.style.FunSpec
+import io.kotest.matchers.shouldBe
 
 /**
  * 设置里的「进入屏保时保留当前壁纸」最终要落到屏保插件读取的 `saver.json`。
  * 这里用假后端走一遍启动恢复流程，确认图片壁纸会被写给插件。
  */
-class AppControllerSaverTest {
+class AppControllerSaverTest : FunSpec({
+    fun waitForFile(file: java.io.File, timeoutMs: Long = 3_000): Boolean {
+        val deadline = System.currentTimeMillis() + timeoutMs
+        while (System.currentTimeMillis() < deadline) {
+            if (file.isFile && file.length() > 0) return true
+            Thread.sleep(20)
+        }
+        return file.isFile && file.length() > 0
+    }
 
-    @Test
-    fun `启动恢复图片壁纸时写入屏保配置`() {
-        // 屏保插件只在 macOS 上存在
-        assumeTrue(DesktopOs.current == DesktopOs.MACOS)
+    class RecordingBackend : WallpaperBackend {
+        override val name = "test"
+
+        @Volatile
+        var lastImage: String? = null
+
+        override fun applyImage(path: String): Boolean {
+            lastImage = path
+            return true
+        }
+    }
+
+    class MemorySettingsStore(private var value: Settings) : SettingsStore {
+        override fun load(): Settings = value
+
+        override fun save(settings: Settings) {
+            value = settings
+        }
+    }
+
+    class MemoryLibraryStore(private var value: LibraryData) : LibraryStore {
+        override fun load(): LibraryData = value
+
+        override fun save(data: LibraryData) {
+            value = data
+        }
+
+        override fun add(items: List<WallpaperItem>): LibraryData {
+            value = LibraryData((items + value.items).distinctBy { it.id })
+            return value
+        }
+
+        override fun remove(id: String): LibraryData {
+            value = LibraryData(value.items.filterNot { it.id == id })
+            return value
+        }
+    }
+
+    // 屏保插件只在 macOS 上存在
+    test("启动恢复图片壁纸时写入屏保配置").config(enabled = DesktopOs.current == DesktopOs.MACOS) {
         val root = Files.createTempDirectory("lucerna-saver-app-test")
         val item = WallpaperItem(
             id = "wall-1",
@@ -51,59 +93,12 @@ class AppControllerSaverTest {
             controller.restoreOnLaunch()
 
             val saverFile = AppPaths(root).saverFile
-            assertTrue(waitForFile(saverFile.toFile()), "saver.json was not written")
+            (waitForFile(saverFile.toFile())).shouldBe(true, "saver.json was not written")
             val config = SaverConfig.decode(saverFile.readText())
-            assertEquals(item.path, config?.image)
+            (config?.image) shouldBe (item.path)
         } finally {
             controller.shutdown()
             root.toFile().deleteRecursively()
         }
     }
-
-    private fun waitForFile(file: java.io.File, timeoutMs: Long = 3_000): Boolean {
-        val deadline = System.currentTimeMillis() + timeoutMs
-        while (System.currentTimeMillis() < deadline) {
-            if (file.isFile && file.length() > 0) return true
-            Thread.sleep(20)
-        }
-        return file.isFile && file.length() > 0
-    }
-
-    private class RecordingBackend : WallpaperBackend {
-        override val name = "test"
-
-        @Volatile
-        var lastImage: String? = null
-
-        override fun applyImage(path: String): Boolean {
-            lastImage = path
-            return true
-        }
-    }
-
-    private class MemorySettingsStore(private var value: Settings) : SettingsStore {
-        override fun load(): Settings = value
-
-        override fun save(settings: Settings) {
-            value = settings
-        }
-    }
-
-    private class MemoryLibraryStore(private var value: LibraryData) : LibraryStore {
-        override fun load(): LibraryData = value
-
-        override fun save(data: LibraryData) {
-            value = data
-        }
-
-        override fun add(items: List<WallpaperItem>): LibraryData {
-            value = LibraryData((items + value.items).distinctBy { it.id })
-            return value
-        }
-
-        override fun remove(id: String): LibraryData {
-            value = LibraryData(value.items.filterNot { it.id == id })
-            return value
-        }
-    }
-}
+})

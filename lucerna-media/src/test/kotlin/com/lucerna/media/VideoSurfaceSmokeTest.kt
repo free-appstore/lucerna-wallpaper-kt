@@ -10,11 +10,11 @@ import java.util.concurrent.atomic.AtomicReference
 import javax.imageio.ImageIO
 import javax.swing.SwingUtilities
 import org.jetbrains.skiko.SkiaLayer
-import org.junit.Assert.assertNotNull
-import org.junit.Assert.assertTrue
-import org.junit.Assume.assumeTrue
-import org.junit.Test
 import org.openani.mediamp.mpv.utils.findSkiaLayer
+import io.kotest.core.spec.style.FunSpec
+import io.kotest.matchers.shouldBe
+import io.kotest.matchers.nulls.shouldNotBeNull
+import io.kotest.assertions.withClue
 
 /**
  * 端到端冒烟：真开一个窗口用 [VideoSurface] 播一段本地视频，并截图确认画面真的画出来了。
@@ -28,60 +28,18 @@ import org.openani.mediamp.mpv.utils.findSkiaLayer
  * ./gradlew :lucerna-media:test --tests "com.lucerna.media.VideoSurfaceSmokeTest" -Dlucerna.video.smoke=true
  * ```
  */
-class VideoSurfaceSmokeTest {
+class VideoSurfaceSmokeTest : FunSpec({
+    fun findFfmpeg(): File? = listOf("/opt/homebrew/bin/ffmpeg", "/usr/local/bin/ffmpeg")
+        .map(::File)
+        .firstOrNull { it.canExecute() }
 
-    @Test
-    fun `video surface draws frames without crashing`() {
-        assumeTrue("需要 -Dlucerna.video.smoke=true 才跑", System.getProperty("lucerna.video.smoke") == "true")
-        assumeTrue("无图形会话，跳过", !GraphicsEnvironment.isHeadless())
-
-        val video = makeTestVideo()
-        val windowRef = AtomicReference<ComposeWindow?>(null)
-        try {
-            SwingUtilities.invokeAndWait {
-                val window = ComposeWindow()
-                window.setContent {
-                    VideoSurface(
-                        path = video.absolutePath,
-                        unavailableText = "unavailable",
-                        modifier = Modifier.fillMaxSize(),
-                        loop = true,
-                    )
-                }
-                window.setSize(320, 240)
-                window.isVisible = true
-                windowRef.set(window)
-            }
-
-            val layer = awaitValue("SkiaLayer") { windowRef.get()?.findSkiaLayer() }
-            assertNotNull("窗口里没有 SkiaLayer", layer)
-
-            val bitmap = awaitValue("视频画面", timeoutMillis = 30_000) {
-                brightPixelCount(layer!!)
-                    .takeIf { it > 0 }
-            }
-            assertTrue("窗口里全是黑的，说明视频帧没画出来（bitmap=$bitmap）", bitmap!! > 0)
-        } finally {
-            SwingUtilities.invokeAndWait {
-                windowRef.get()?.let {
-                    it.isVisible = false
-                    it.dispose()
-                }
-            }
-            video.delete()
-        }
-    }
-
-    /** 用 ffmpeg 现造一段 2 秒的彩色测试视频；没有 ffmpeg 就跳过。 */
-    private fun makeTestVideo(): File {
-        val ffmpeg = listOf("/opt/homebrew/bin/ffmpeg", "/usr/local/bin/ffmpeg")
-            .map(::File)
-            .firstOrNull { it.canExecute() }
-        assumeTrue("没找到 ffmpeg，跳过", ffmpeg != null)
+    /** 用 ffmpeg 现造一段 2 秒的彩色测试视频；没有 ffmpeg 时测试会被禁用。 */
+    fun makeTestVideo(): File {
+        val ffmpeg = findFfmpeg() ?: error("没找到 ffmpeg")
 
         val file = File.createTempFile("lucerna-smoke", ".mp4").apply { delete() }
         val process = ProcessBuilder(
-            ffmpeg!!.absolutePath,
+            ffmpeg.absolutePath,
             "-y",
             "-f", "lavfi",
             "-i", "testsrc=size=160x120:rate=10:duration=2",
@@ -94,15 +52,7 @@ class VideoSurfaceSmokeTest {
         return file
     }
 
-    /** 截图并数一下有几成亮像素（测试图是彩色条纹 + 走动的方块，全黑窗口不会有亮像素）。 */
-    private fun brightPixelCount(layer: SkiaLayer): Int {
-        var bright = 0
-        // SkiaLayer.screenshot() 走 Skia 的 picture 锁，只在事件线程上截
-        SwingUtilities.invokeAndWait { bright = captureBrightPixels(layer) }
-        return bright
-    }
-
-    private fun captureBrightPixels(layer: SkiaLayer): Int {
+    fun captureBrightPixels(layer: SkiaLayer): Int {
         val bitmap = layer.screenshot() ?: return 0
         val image = try {
             val skiaImage = org.jetbrains.skia.Image.makeFromBitmap(bitmap)
@@ -129,7 +79,15 @@ class VideoSurfaceSmokeTest {
         return bright
     }
 
-    private fun <T : Any> awaitValue(what: String, timeoutMillis: Long = 20_000, block: () -> T?): T? {
+    /** 截图并数一下有几成亮像素（测试图是彩色条纹 + 走动的方块，全黑窗口不会有亮像素）。 */
+    fun brightPixelCount(layer: SkiaLayer): Int {
+        var bright = 0
+        // SkiaLayer.screenshot() 走 Skia 的 picture 锁，只在事件线程上截
+        SwingUtilities.invokeAndWait { bright = captureBrightPixels(layer) }
+        return bright
+    }
+
+    fun <T : Any> awaitValue(what: String, timeoutMillis: Long = 20_000, block: () -> T?): T? {
         val deadline = System.currentTimeMillis() + timeoutMillis
         while (System.currentTimeMillis() < deadline) {
             // 把 AWT 事件队列推完：Skiko 在事件线程上才真正建渲染器、上传第一帧
@@ -139,4 +97,47 @@ class VideoSurfaceSmokeTest {
         }
         throw AssertionError("等了 ${timeoutMillis}ms 也没拿到$what")
     }
-}
+
+    test("video surface draws frames without crashing").config(
+        enabled = System.getProperty("lucerna.video.smoke") == "true" &&
+            !GraphicsEnvironment.isHeadless() &&
+            findFfmpeg() != null,
+    ) {
+        val video = makeTestVideo()
+        val windowRef = AtomicReference<ComposeWindow?>(null)
+        try {
+            SwingUtilities.invokeAndWait {
+                val window = ComposeWindow()
+                window.setContent {
+                    VideoSurface(
+                        path = video.absolutePath,
+                        unavailableText = "unavailable",
+                        modifier = Modifier.fillMaxSize(),
+                        loop = true,
+                    )
+                }
+                window.setSize(320, 240)
+                window.isVisible = true
+                windowRef.set(window)
+            }
+
+            val layer = withClue("窗口里没有 SkiaLayer") {
+                awaitValue("SkiaLayer") { windowRef.get()?.findSkiaLayer() }.shouldNotBeNull()
+            }
+
+            val bitmap = awaitValue("视频画面", timeoutMillis = 30_000) {
+                brightPixelCount(layer)
+                    .takeIf { it > 0 }
+            }
+            (bitmap!! > 0).shouldBe(true, "窗口里全是黑的，说明视频帧没画出来（bitmap=$bitmap）")
+        } finally {
+            SwingUtilities.invokeAndWait {
+                windowRef.get()?.let {
+                    it.isVisible = false
+                    it.dispose()
+                }
+            }
+            video.delete()
+        }
+    }
+})

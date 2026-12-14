@@ -3,35 +3,29 @@ package com.lucerna.app.platform
 import com.lucerna.core.model.SaverConfig
 import com.lucerna.core.paths.AppPaths
 import com.lucerna.core.platform.DesktopOs
-import org.junit.Assume.assumeTrue
 import java.nio.file.Files
 import kotlin.io.path.readText
-import kotlin.test.Test
-import kotlin.test.assertEquals
-import kotlin.test.assertFalse
-import kotlin.test.assertTrue
+import io.kotest.core.spec.style.FunSpec
+import io.kotest.matchers.shouldBe
 
-class MacScreenSaverTest {
-
-    @Test
-    fun `配置原子写到数据目录的 saver json`() {
-        // 屏保插件只在 macOS 上存在；其他平台的测试机跳过
-        assumeTrue(DesktopOs.current == DesktopOs.MACOS)
+class MacScreenSaverTest : FunSpec({
+    // 屏保插件只在 macOS 上存在；其他平台的测试机跳过
+    test("配置原子写到数据目录的 saver json").config(enabled = DesktopOs.current == DesktopOs.MACOS) {
         val root = Files.createTempDirectory("lucerna-saver-test")
         try {
             val paths = AppPaths(root)
 
             val image = SaverConfig.forImage("/tmp/wall.png")
-            assertTrue(MacScreenSaver.writeConfig(paths, image))
-            assertTrue(Files.isRegularFile(paths.saverFile))
-            assertEquals(image, SaverConfig.decode(paths.saverFile.readText()))
+            (MacScreenSaver.writeConfig(paths, image)).shouldBe(true)
+            (Files.isRegularFile(paths.saverFile)).shouldBe(true)
+            (SaverConfig.decode(paths.saverFile.readText())) shouldBe (image)
             // 临时文件不能留在目录里
-            assertFalse(Files.exists(paths.saverFile.resolveSibling("saver.json.tmp")))
+            (Files.exists(paths.saverFile.resolveSibling("saver.json.tmp"))).shouldBe(false)
 
             MacScreenSaver.clearConfig(paths)
-            assertFalse(Files.exists(paths.saverFile))
+            (Files.exists(paths.saverFile)).shouldBe(false)
         } finally {
             root.toFile().deleteRecursively()
         }
     }
-}
+})

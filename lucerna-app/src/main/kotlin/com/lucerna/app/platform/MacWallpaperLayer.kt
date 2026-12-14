@@ -67,6 +67,17 @@ internal class MacWallpaperLayer {
     @Volatile
     private var currentImage: BufferedImage? = null
 
+    /**
+     * 上一张图片（路径 + 已解码位图）。
+     *
+     * 颜色页预览 / 还原会来回切两张图；保留一份上一张，切回去时不用重新读盘解码。
+     */
+    @Volatile
+    private var previousImagePath: String? = null
+
+    @Volatile
+    private var previousImage: BufferedImage? = null
+
     /** 当前视频路径；非空时窗口里是视频。 */
     @Volatile
     private var currentVideoPath: String? = null
@@ -165,23 +176,31 @@ internal class MacWallpaperLayer {
     fun apply(
         imagePath: String,
         isStale: () -> Boolean,
+        resampleMenuBar: Boolean = true,
         beforeShow: () -> Unit = {},
     ): Boolean {
         if (DesktopOs.current != DesktopOs.MACOS) return false
-        val cached = currentImage
-        if (imagePath == currentImagePath && cached != null) {
-            // 同一张图（例如重复点同一张壁纸）：不解码，直接确保窗口在显示
+        val cached = currentImage?.takeIf { imagePath == currentImagePath }
+            ?: previousImage?.takeIf { imagePath == previousImagePath }
+        if (cached != null) {
+            // 同一张图（例如重复点同一张壁纸）或刚切走的那张：不解码，直接确保窗口在显示
             if (isStale()) return true
+            val oldPath = currentImagePath
+            val oldImage = currentImage
             beforeShow()
-            if (!showOnScreen(imagePath, cached)) return false
+            if (!showOnScreen(imagePath, cached, resampleMenuBar)) return false
+            rememberPreviousImage(oldPath, oldImage, imagePath)
         } else {
             if (isStale()) return true
             val image = load(imagePath) ?: return false
             // 解码期间又点了别的壁纸：这张就不换了，解码时间让给新请求
             if (isStale()) return true
+            val oldPath = currentImagePath
+            val oldImage = currentImage
             beforeShow()
             if (isStale()) return true
-            if (!showOnScreen(imagePath, image)) return false
+            if (!showOnScreen(imagePath, image, resampleMenuBar)) return false
+            rememberPreviousImage(oldPath, oldImage, imagePath)
         }
         disposeVideoSession()
 
@@ -235,6 +254,8 @@ internal class MacWallpaperLayer {
         }
         val oldSession = videoSession
         videoSession = session
+        val oldImagePath = currentImagePath
+        val oldImage = currentImage
 
         var failure: String? = null
         runOnEdt {
@@ -252,6 +273,7 @@ internal class MacWallpaperLayer {
             val unsupported = windows.count { it.window.isVisible && !tune(it) }
             if (unsupported > 0) failure = "desktop layer unsupported on $unsupported window(s)"
         }
+        rememberPreviousImage(oldImagePath, oldImage, null)
         // 视频窗口也要先显示出来再回上层：系统壁纸（封面）重设时不会露出黑屏
         awaitReveal()
         oldSession?.let(MacAvVideo::dispose)
@@ -330,8 +352,16 @@ internal class MacWallpaperLayer {
         MacAvVideo.dispose(session)
     }
 
+    /** 记住刚切走的图片，下次切回来时直接复用已解码的位图。 */
+    private fun rememberPreviousImage(oldPath: String?, oldImage: BufferedImage?, newPath: String?) {
+        if (oldPath != null && oldImage != null && oldPath != newPath) {
+            previousImagePath = oldPath
+            previousImage = oldImage
+        }
+    }
+
     /** 把一张已经解好的图换到所有窗口上；第一次还会补建/调层级。 */
-    private fun showOnScreen(imagePath: String, image: BufferedImage): Boolean {
+    private fun showOnScreen(imagePath: String, image: BufferedImage, resampleMenuBar: Boolean): Boolean {
         var failure: String? = null
         runOnEdt {
             val wasVideo = currentVideoPath != null
@@ -352,10 +382,13 @@ internal class MacWallpaperLayer {
             windows.forEach { layer -> if (layer.canvas != null) paintNow(layer.window) }
             // 再补一次轻量重绘：系统第一次看到窗口内容变化时可能还没拿到新的系统壁纸，
             // 第二次重绘会让它再采样一次，菜单栏就不会停在上一张。
-            val _ = runCatching {
-                screenWatcher.schedule({
-                    runOnEdt { windows.forEach { layer -> if (layer.canvas != null) paintNow(layer.window) } }
-                }, 140, TimeUnit.MILLISECONDS)
+            // 临时预览不改系统壁纸，不需要这次重绘（避免延时一点卡一下）。
+            if (resampleMenuBar) {
+                val _ = runCatching {
+                    screenWatcher.schedule({
+                        runOnEdt { windows.forEach { layer -> if (layer.canvas != null) paintNow(layer.window) } }
+                    }, 140, TimeUnit.MILLISECONDS)
+                }
             }
             val unsupported = windows.count { it.window.isVisible && !tune(it) }
             if (unsupported > 0) failure = "desktop layer unsupported on $unsupported window(s)"

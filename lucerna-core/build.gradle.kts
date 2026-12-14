@@ -9,7 +9,6 @@ dependencies {
 }
 
 tasks.test {
-    useJUnit()
     testLogging {
         events("passed", "failed", "skipped")
     }

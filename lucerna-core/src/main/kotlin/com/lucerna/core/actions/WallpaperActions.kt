@@ -10,8 +10,14 @@ import com.lucerna.core.model.WallpaperItem
  * 实现放在 `lucerna-app`，UI 只依赖这个接口，方便预览与测试时替换成假实现。
  */
 interface WallpaperActions {
-    fun applyLibrary(item: WallpaperItem)
-    fun applyColor(fill: ColorFill)
+    /**
+     * 应用图库壁纸。[preview] 为 true 时只是临时预览（颜色页「预览 / 还原」），
+     * 不走屏保配置同步等持久化副作用；macOS 上还跳过系统壁纸 / 壁纸库同步。
+     */
+    fun applyLibrary(item: WallpaperItem, preview: Boolean = false)
+
+    /** 应用色彩壁纸；[preview] 含义同 [applyLibrary]。 */
+    fun applyColor(fill: ColorFill, preview: Boolean = false)
     fun setVolume(volume: Float)
     fun setAudioEnabled(enabled: Boolean)
     fun setVideoPlaybackSpeed(speed: Float)

@@ -94,12 +94,12 @@ class AppController(
         }
     }
 
-    override fun applyLibrary(item: WallpaperItem) {
-        applyLibraryInternal(item)
+    override fun applyLibrary(item: WallpaperItem, preview: Boolean) {
+        applyLibraryInternal(item, preview)
     }
 
-    override fun applyColor(fill: ColorFill) {
-        applyColorInternal(fill)
+    override fun applyColor(fill: ColorFill, preview: Boolean) {
+        applyColorInternal(fill, preview)
     }
 
     override fun setVolume(volume: Float) = refreshVideoPlayback()
@@ -199,7 +199,7 @@ class AppController(
         (backend as? MacWallpaperBackend)?.shutdown()
     }
 
-    private fun applyLibraryInternal(item: WallpaperItem) {
+    private fun applyLibraryInternal(item: WallpaperItem, preview: Boolean = false) {
         val seq = applySeq.incrementAndGet()
         applyExecutor.execute {
             // 已经点了下一张：这张连任务都不用跑
@@ -208,8 +208,11 @@ class AppController(
                 when (item.type) {
                     WallpaperType.IMAGE -> {
                         val native = backend as? MacWallpaperBackend
-                        val ok = native?.applyImage(item.path) { seq != applySeq.get() }
-                            ?: backend.applyImage(item.path)
+                        val ok = if (native != null) {
+                            native.applyImage(item.path, preview) { seq != applySeq.get() }
+                        } else {
+                            backend.applyImage(item.path)
+                        }
                         log("apply image ${item.name} -> $ok (${backend.name})")
                     }
 
@@ -220,26 +223,41 @@ class AppController(
                         } else if (seq == applySeq.get()) {
                             val settings = settingsStore.load()
                             val speed = VideoPlaybackSpeed.normalize(settings.videoSpeed)
-                            val ok = backend.applyVideo(
-                                videoPath = item.path,
-                                posterPath = poster.absolutePath,
-                                volume = settings.volume,
-                                muted = !settings.audioEnabled,
-                                speed = if (speed <= 0f) 1f else speed,
-                                paused = settings.disabled || speed <= 0f,
-                                isStale = { seq != applySeq.get() },
-                            )
+                            val native = backend as? MacWallpaperBackend
+                            val ok = if (native != null) {
+                                native.applyVideo(
+                                    videoPath = item.path,
+                                    posterPath = poster.absolutePath,
+                                    volume = settings.volume,
+                                    muted = !settings.audioEnabled,
+                                    speed = if (speed <= 0f) 1f else speed,
+                                    paused = settings.disabled || speed <= 0f,
+                                    preview = preview,
+                                    isStale = { seq != applySeq.get() },
+                                )
+                            } else {
+                                backend.applyVideo(
+                                    videoPath = item.path,
+                                    posterPath = poster.absolutePath,
+                                    volume = settings.volume,
+                                    muted = !settings.audioEnabled,
+                                    speed = if (speed <= 0f) 1f else speed,
+                                    paused = settings.disabled || speed <= 0f,
+                                    isStale = { seq != applySeq.get() },
+                                )
+                            }
                             log("apply video ${item.name} -> $ok (${backend.name})")
                         }
                     }
                 }
             }.onFailure { log("apply ${item.name} failed: ${it.message}") }
-            // 桌面已经换成这张：屏保插件也要拿到同一张，进屏保不会停在上一次
-            if (seq == applySeq.get()) syncSaverConfig()
+            // 桌面已经换成这张：屏保插件也要拿到同一张，进屏保不会停在上一次。
+            // 临时预览不改屏保配置，避免预览期间屏保也被切走。
+            if (seq == applySeq.get() && !preview) syncSaverConfig()
         }
     }
 
-    private fun applyColorInternal(fill: ColorFill) {
+    private fun applyColorInternal(fill: ColorFill, preview: Boolean = false) {
         val seq = applySeq.incrementAndGet()
         applyExecutor.execute {
             if (seq != applySeq.get()) return@execute
@@ -258,10 +276,15 @@ class AppController(
                     return@runCatching
                 }
                 if (seq != applySeq.get()) return@runCatching
-                val ok = backend.applyImage(rendered.absolutePath)
+                val native = backend as? MacWallpaperBackend
+                val ok = if (native != null) {
+                    native.applyImage(rendered.absolutePath, preview) { seq != applySeq.get() }
+                } else {
+                    backend.applyImage(rendered.absolutePath)
+                }
                 log("apply color ${fill.summary()} -> $ok (${backend.name})")
             }.onFailure { log("apply color failed: ${it.message}") }
-            if (seq == applySeq.get()) syncSaverConfig()
+            if (seq == applySeq.get() && !preview) syncSaverConfig()
         }
     }
 

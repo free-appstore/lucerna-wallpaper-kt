@@ -49,6 +49,7 @@ import com.lucerna.ui.i18n.LocalStrings
 import com.lucerna.ui.state.LucernaState
 import com.lucerna.ui.theme.LucernaColors
 import com.lucerna.ui.theme.LucernaMetrics
+import com.lucerna.ui.theme.LucernaText
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
@@ -150,6 +151,19 @@ fun ColorPage(
                         val next = state.colorDraft.randomized()
                         state.updateColorDraft(next)
                         state.selectedColorIndex = 0
+                    },
+                )
+                Spacer(Modifier.width(SectionGap))
+                ColorPreviewButton(
+                    text = if (state.isColorPreviewing) strings.restore else strings.preview,
+                    restoring = state.isColorPreviewing,
+                    modifier = Modifier.weight(1f),
+                    onClick = {
+                        if (state.isColorPreviewing) {
+                            state.restoreColorPreview()
+                        } else {
+                            state.startColorPreview(fill)
+                        }
                     },
                 )
                 Spacer(Modifier.width(SectionGap))
@@ -256,6 +270,40 @@ private fun RefreshButton(
         RefreshGlyph(
             modifier = Modifier.size(16.dp).graphicsLayer { rotationZ = rotation.value },
             color = LucernaColors.TextSecondary,
+        )
+    }
+}
+
+/**
+ * 颜色预览 / 还原按钮：尺寸和右侧主按钮一致（同高、同权重）。
+ *
+ * 「预览」态和左侧刷新按钮一样是灰色底 + 灰边 + 灰字；
+ * 「还原」态（[restoring]）是黄色线框 + 半透明黄底 + 黄字。
+ */
+@Composable
+private fun ColorPreviewButton(
+    text: String,
+    restoring: Boolean,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit,
+) {
+    Box(
+        modifier = modifier
+            .height(38.dp)
+            .clip(RoundedCornerShape(10.dp))
+            .background(if (restoring) LucernaColors.AccentSoft else LucernaColors.SurfaceMuted)
+            .border(
+                1.dp,
+                if (restoring) LucernaColors.Accent else LucernaColors.Border,
+                RoundedCornerShape(10.dp),
+            )
+            .clickable(onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = text,
+            style = LucernaText.button,
+            color = if (restoring) LucernaColors.Accent else LucernaColors.TextSecondary,
         )
     }
 }

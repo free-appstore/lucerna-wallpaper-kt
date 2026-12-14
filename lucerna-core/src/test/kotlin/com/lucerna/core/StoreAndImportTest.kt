@@ -13,20 +13,17 @@ import java.awt.image.BufferedImage
 import java.io.File
 import java.nio.file.Files
 import javax.imageio.ImageIO
-import kotlin.test.Test
-import kotlin.test.assertEquals
-import kotlin.test.assertNotNull
-import kotlin.test.assertTrue
+import io.kotest.core.spec.style.FunSpec
+import io.kotest.matchers.shouldBe
+import io.kotest.matchers.nulls.shouldNotBeNull
 
-class StoreAndImportTest {
-
-    private fun tempPaths(): AppPaths {
+class StoreAndImportTest : FunSpec({
+    fun tempPaths(): AppPaths {
         val root = Files.createTempDirectory("lucerna-test").toFile()
         return AppPaths.at(root).also { it.ensure() }
     }
 
-    @Test
-    fun `图库增删`() {
+    test("图库增删") {
         val store = MemoryLibraryStore()
         val item = WallpaperItem(
             id = "a",
@@ -36,13 +33,12 @@ class StoreAndImportTest {
             addedAt = 1,
         )
         store.add(listOf(item))
-        assertEquals(1, store.load().items.size)
+        (store.load().items.size) shouldBe (1)
         store.remove("a")
-        assertEquals(0, store.load().items.size)
+        (store.load().items.size) shouldBe (0)
     }
 
-    @Test
-    fun `导入图片会复制文件并生成缩略图`() {
+    test("导入图片会复制文件并生成缩略图") {
         val paths = tempPaths()
         val sourceDir = Files.createTempDirectory("lucerna-src").toFile()
         val source = File(sourceDir, "firefly.png")
@@ -57,23 +53,22 @@ class StoreAndImportTest {
         val library = MemoryLibraryStore()
         val importer = Importer(paths, library)
         val added = importer.importFiles(listOf(source))
-        assertEquals(1, added.size)
+        (added.size) shouldBe (1)
         val item = added.first()
-        assertTrue(item.exists)
-        assertTrue(item.path.startsWith(paths.mediaDir.toFile().absolutePath))
-        assertEquals(1200, item.width)
-        assertEquals(800, item.height)
+        (item.exists).shouldBe(true)
+        (item.path.startsWith(paths.mediaDir.toFile().absolutePath)).shouldBe(true)
+        (item.width) shouldBe (1200)
+        (item.height) shouldBe (800)
         // 缩略图按 640×400 的上限等比缩小
-        val thumbnail = File(assertNotNull(item.thumbnail))
-        assertTrue(thumbnail.isFile)
+        val thumbnail = File((item.thumbnail).shouldNotBeNull())
+        (thumbnail.isFile).shouldBe(true)
         val thumb = ImageIO.read(thumbnail)
-        assertEquals(600, thumb.width)
-        assertEquals(400, thumb.height)
-        assertEquals(1, library.load().items.size)
+        (thumb.width) shouldBe (600)
+        (thumb.height) shouldBe (400)
+        (library.load().items.size) shouldBe (1)
     }
 
-    @Test
-    fun `文件浏览器先文件夹后文件并遵守上限`() {
+    test("文件浏览器先文件夹后文件并遵守上限") {
         val dir = File(tempPaths().root.toFile(), "browse").apply { mkdirs() }
         File(dir, "zeta.png").writeBytes(byteArrayOf(1))
         File(dir, "Alpha.PNG").writeBytes(byteArrayOf(1))
@@ -87,41 +82,35 @@ class StoreAndImportTest {
         File(dir, "sub").mkdirs()
 
         val entries = FileBrowser.list(dir, ImportFilter.ALL)
-        assertEquals("sub", entries.first().name, "文件夹排在最前")
-        assertEquals(
-            listOf("Alpha.PNG", "clip.mp4", "zeta.png"),
-            entries.drop(1).map { it.name },
-            "文件按名称排序，隐藏文件与不支持的格式被过滤",
-        )
+        (entries.first().name).shouldBe(("sub"), "文件夹排在最前")
+        (entries.drop(1).map { it.name }).shouldBe((listOf("Alpha.PNG", "clip.mp4", "zeta.png")), "文件按名称排序，隐藏文件与不支持的格式被过滤")
 
-        assertTrue(FileBrowser.list(dir, ImportFilter.IMAGE).none { it.type == WallpaperType.VIDEO })
-        assertEquals(2, FileBrowser.list(dir, ImportFilter.ALL, limit = 2).size)
-        assertTrue(FileBrowser.list(dir, ImportFilter.ALL, limit = 2).first().isDirectory)
+        (FileBrowser.list(dir, ImportFilter.IMAGE).none { it.type == WallpaperType.VIDEO }).shouldBe(true)
+        (FileBrowser.list(dir, ImportFilter.ALL, limit = 2).size) shouldBe (2)
+        (FileBrowser.list(dir, ImportFilter.ALL, limit = 2).first().isDirectory).shouldBe(true)
     }
 
-    @Test
-    fun `导入视频只复制文件`() {
+    test("导入视频只复制文件") {
         val paths = tempPaths()
         val sourceDir = Files.createTempDirectory("lucerna-src-video").toFile()
         val source = File(sourceDir, "clip.mp4")
         source.writeBytes(byteArrayOf(0, 1, 2, 3))
         val library = MemoryLibraryStore()
         val added = Importer(paths, library).importFiles(listOf(source))
-        assertEquals(1, added.size)
-        assertEquals(WallpaperType.VIDEO, added.first().type)
-        assertEquals(null, added.first().thumbnail)
+        (added.size) shouldBe (1)
+        (added.first().type) shouldBe (WallpaperType.VIDEO)
+        (added.first().thumbnail) shouldBe (null)
     }
 
-    @Test
-    fun `不支持的文件会被忽略`() {
+    test("不支持的文件会被忽略") {
         val paths = tempPaths()
         val source = File(Files.createTempDirectory("lucerna-bad").toFile(), "notes.txt")
         source.writeText("hello")
         val library = MemoryLibraryStore()
         val added = Importer(paths, library).importFiles(listOf(source))
-        assertTrue(added.isEmpty())
+        (added.isEmpty()).shouldBe(true)
     }
-}
+})
 
 /** 只用来验证导入流程的图库；真正的持久化在 lucerna-db 的测试里覆盖。 */
 private class MemoryLibraryStore : LibraryStore {

@@ -89,6 +89,18 @@ data class ColorEdit(
     val previousDraft: ColorFill,
 )
 
+/**
+ * 颜色页「预览」前的桌面壁纸快照。
+ *
+ * 预览只临时把草稿铺到桌面，不写入设置、不加入「我的 - 颜色」；
+ * 点「还原」时按这份快照把壁纸切回去。
+ */
+data class ColorPreviewBackup(
+    val currentWallpaperId: String?,
+    val currentSource: WallpaperSource,
+    val colorFill: ColorFill,
+)
+
 /** 语言相关操作留下的撤销点。 */
 sealed interface PendingLanguageChange {
     /** 从 [previousId] 切换到当前语言。 */
@@ -185,6 +197,13 @@ class LucernaState(
         private set
 
     var selectedColorIndex by mutableStateOf(0)
+
+    /** 非空表示颜色页正在预览草稿，底部按钮显示「还原」。 */
+    private var colorPreviewBackup by mutableStateOf<ColorPreviewBackup?>(null)
+
+    /** 颜色页是否正在预览草稿。 */
+    val isColorPreviewing: Boolean
+        get() = colorPreviewBackup != null
 
     var toast by mutableStateOf<String?>(null)
 
@@ -314,12 +333,15 @@ class LucernaState(
     fun selectTab(next: PanelTab) {
         // 正在编辑保存的色彩：必须先点「取消」或「修改」回到「我的」，不能直接切走
         if (colorEdit != null && next != PanelTab.COLOR) return
+        // 离开颜色页时退出临时预览，把桌面壁纸还原成预览前的那张
+        if (next != PanelTab.COLOR) restoreColorPreview()
         // 离开设置页时把子页面收起来，下次进来从设置根页面开始
         if (next != PanelTab.SETTINGS) closeSubpage()
         tab = next
     }
 
     fun applyItem(item: WallpaperItem) {
+        colorPreviewBackup = null
         settings = settings.copy(
             currentWallpaperId = item.id,
             currentSource = WallpaperSource.LIBRARY,
@@ -330,6 +352,7 @@ class LucernaState(
 
     fun applyColor(fill: ColorFill) {
         val normalized = fill.normalized()
+        colorPreviewBackup = null
         colorDraft = normalized
         settings = settings.copy(colorFill = normalized, currentSource = WallpaperSource.COLOR)
         persistSettings()
@@ -339,6 +362,7 @@ class LucernaState(
     /** 「添加并应用」：把当前草稿存进「我的 - 色彩」，同时立刻设为壁纸。 */
     fun addAndApplyColor(fill: ColorFill) {
         val normalized = fill.normalized()
+        colorPreviewBackup = null
         colorDraft = normalized
         settings = settings.copy(
             colorFill = normalized,
@@ -347,6 +371,38 @@ class LucernaState(
         )
         persistSettings()
         actions.applyColor(normalized)
+    }
+
+    /**
+     * 颜色页「预览」：把当前草稿临时铺到桌面。
+     *
+     * 只调用平台动作，不写设置、不加入「我的 - 颜色」；[colorPreviewBackup]
+     * 记住预览前的壁纸，供 [restoreColorPreview] 还原。
+     */
+    fun startColorPreview(fill: ColorFill) {
+        val normalized = fill.normalized()
+        colorDraft = normalized
+        if (colorPreviewBackup == null) {
+            colorPreviewBackup = ColorPreviewBackup(
+                currentWallpaperId = settings.currentWallpaperId,
+                currentSource = settings.currentSource,
+                colorFill = settings.colorFill,
+            )
+        }
+        actions.applyColor(normalized, preview = true)
+    }
+
+    /** 颜色页「还原」：把桌面恢复成预览前的壁纸，草稿保持不变。 */
+    fun restoreColorPreview() {
+        val backup = colorPreviewBackup ?: return
+        colorPreviewBackup = null
+        when (backup.currentSource) {
+            WallpaperSource.COLOR -> actions.applyColor(backup.colorFill.normalized(), preview = true)
+            WallpaperSource.LIBRARY -> {
+                val id = backup.currentWallpaperId ?: return
+                library.items.firstOrNull { it.id == id }?.let { actions.applyLibrary(it, preview = true) }
+            }
+        }
     }
 
     /** 从「我的 - 色彩」移除一条；正在使用的壁纸保持不变，4 秒内可以撤销。 */
@@ -368,6 +424,7 @@ class LucernaState(
      */
     fun editColor(fill: ColorFill) {
         if (fill !in settings.savedColors) return
+        restoreColorPreview()
         colorEdit = ColorEdit(original = fill, previousDraft = colorDraft)
         updateColorDraft(fill.normalized())
         tab = PanelTab.COLOR
@@ -390,6 +447,7 @@ class LucernaState(
     fun finishColorEdit() {
         val edit = colorEdit ?: return
         val updated = colorDraft.normalized()
+        colorPreviewBackup = null
         colorEdit = null
         val isActive = settings.currentSource == WallpaperSource.COLOR && settings.colorFill == edit.original
         val saved = settings.savedColors.toMutableList()

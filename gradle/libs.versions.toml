@@ -1,23 +1,22 @@
 [versions]
 androidx-lifecycle = "2.11.0"
-coil3 = "3.6.3"
+coil3 = "3.7.0"
 compose-material3 = "1.13.0"
 compose-multiplatform = "1.13.0"
-dd-plist = "1.31"
+dd-plist = "1.32.0"
 jna = "5.19.1"
-junit = "4.13.2"
+kotest = "6.2.7"
 kotlin = "2.5.0"
 kotlinx-coroutines = "1.11.0"
 kotlinx-serialization = "1.13.0"
-mediamp = "0.5.3"
+mediamp = "0.6.0"
 room3 = "3.0.3"
 sqlite = "2.7.1"
-ksp = "2.3.14"
+ksp = "2.3.15"
 
 [libraries]
-kotlin-test = { group = "org.jetbrains.kotlin", name = "kotlin-test", version.ref = "kotlin" }
-kotlin-testJunit = { group = "org.jetbrains.kotlin", name = "kotlin-test-junit", version.ref = "kotlin" }
-junit = { group = "junit", name = "junit", version.ref = "junit" }
+kotest-runner-junit6 = { group = "io.kotest", name = "kotest-runner-junit6", version.ref = "kotest" }
+kotest-assertions-core = { group = "io.kotest", name = "kotest-assertions-core", version.ref = "kotest" }
 
 androidx-lifecycle-viewmodelCompose = { group = "org.jetbrains.androidx.lifecycle", name = "lifecycle-viewmodel-compose", version.ref = "androidx-lifecycle" }
 androidx-lifecycle-runtimeCompose = { group = "org.jetbrains.androidx.lifecycle", name = "lifecycle-runtime-compose", version.ref = "androidx-lifecycle" }
@@ -98,9 +97,8 @@ lucerna-media-runtime = [
 ]
 
 lucerna-test = [
-    "kotlin-test",
-    "kotlin-testJunit",
-    "junit"
+    "kotest-runner-junit6",
+    "kotest-assertions-core"
 ]
 
 lucerna-ui-test = [

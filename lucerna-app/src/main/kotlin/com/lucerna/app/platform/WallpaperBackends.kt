@@ -83,6 +83,20 @@ class MacWallpaperBackend : WallpaperBackend {
         speed: Float,
         paused: Boolean,
         isStale: () -> Boolean,
+    ): Boolean = applyVideo(videoPath, posterPath, volume, muted, speed, paused, preview = false, isStale = isStale)
+
+    /**
+     * @param preview 只更新桌面壁纸层，不改系统壁纸 / 壁纸库；用于颜色页临时预览与还原。
+     */
+    fun applyVideo(
+        videoPath: String,
+        posterPath: String,
+        volume: Float,
+        muted: Boolean,
+        speed: Float,
+        paused: Boolean,
+        preview: Boolean,
+        isStale: () -> Boolean = { false },
     ): Boolean {
         // 桌面用 App 窗口播放；系统 Desktop 同步成视频封面，作为 Space/调度中心
         // 过渡动画的垫底；只写 Desktop，Idle（锁屏）仍由系统壁纸管理。
@@ -101,13 +115,13 @@ class MacWallpaperBackend : WallpaperBackend {
             // 桌面层正在播放；系统“桌面”这一份用封面垫底，让 Space / 调度中心过渡动画的
             // 第一帧至少是同一视频的画面，而不是旧系统壁纸。只写 Desktop 配置，
             // Idle（锁屏）保持用户自己的系统壁纸不动。
-            if (!isStale()) requestCurrentSpace(posterPath)
+            if (!preview && !isStale()) requestCurrentSpace(posterPath)
             return true
         }
 
         // 桌面层不可用：退回静态封面，至少保证桌面能看见壁纸
         if (isStale()) return true
-        return applyImage(posterPath)
+        return if (preview) applyImage(posterPath, preview = true, isStale = isStale) else applyImage(posterPath, isStale)
     }
 
     override fun updateVideoPlayback(volume: Float, muted: Boolean, speed: Float, paused: Boolean) {
@@ -121,18 +135,24 @@ class MacWallpaperBackend : WallpaperBackend {
         )
     }
 
-    override fun applyImage(path: String): Boolean = applyImage(path) { false }
+    override fun applyImage(path: String): Boolean = applyImage(path, preview = false) { false }
 
     /**
      * @param isStale 连续换壁纸时用来提前收工：新的请求马上会接手这张。
      */
-    fun applyImage(path: String, isStale: () -> Boolean): Boolean {
+    fun applyImage(path: String, isStale: () -> Boolean): Boolean = applyImage(path, preview = false, isStale = isStale)
+
+    /**
+     * @param preview 只更新桌面壁纸层，不改系统壁纸 / 壁纸库、不触发菜单栏采样；
+     *   用于颜色页临时预览与还原，避免重启 WallpaperAgent 造成桌面卡顿。
+     */
+    fun applyImage(path: String, preview: Boolean, isStale: () -> Boolean): Boolean {
         // 1) 桌面壁纸层：所有屏幕立刻换图（不重启服务、零灰屏），这是用户当下看到的那一层。
         //    图片解码好、画到窗口之前，先把系统壁纸也换成同一张（被壁纸层盖着，用户看不到）：
         //    菜单栏在窗口内容变化时按系统壁纸重新采样，先换系统壁纸再画窗口，
         //    菜单栏才能和桌面同一帧跟上新壁纸；反过来会一直按上一张采样（慢半拍）。
-        val layerOk = layer.apply(path, isStale) {
-            if (!isStale()) setCurrentSpaceNow(path)
+        val layerOk = layer.apply(path, isStale, resampleMenuBar = !preview) {
+            if (!preview && !isStale()) setCurrentSpaceNow(path)
         }
         if (!layerOk) {
             println(
@@ -142,7 +162,7 @@ class MacWallpaperBackend : WallpaperBackend {
         }
 
         if (layerOk) {
-            if (!isStale()) {
+            if (!preview && !isStale()) {
                 requestMenuBarStrip(path)
                 requestStoreSync(path)
             }
@@ -151,7 +171,7 @@ class MacWallpaperBackend : WallpaperBackend {
 
         // 壁纸层不可用时退回系统壁纸：这一份必须同步做完，调用方要用返回值判断结果
         val systemOk = setCurrentSpaceNow(path)
-        requestStoreSync(path)
+        if (!preview) requestStoreSync(path)
         return systemOk
     }
 
